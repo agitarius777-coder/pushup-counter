@@ -1,0 +1,37 @@
+name: Android-приложение «Волшебная стена»
+
+on:
+  push:
+    paths:
+      - 'kids/**'
+      - '.github/workflows/kids-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Сборка APK
+        run: gradle -p kids/android --no-daemon assembleRelease
+      - name: Проверка подписи
+        run: |
+          APK=kids/android/app/build/outputs/apk/release/app-release.apk
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --verbose "$APK"
+          "$BT/aapt2" dump badging "$APK" | head -20
+          cp "$APK" kids-wall.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kids-wall-apk
+          path: kids-wall.apk
