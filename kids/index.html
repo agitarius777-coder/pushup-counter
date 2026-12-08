@@ -48,6 +48,8 @@
   #gear { position: fixed; right: 10px; bottom: 10px; z-index: 30; width: 46px; height: 46px; border-radius: 50%;
     border: 0; background: rgba(0,0,0,.35); color: #fff; font-size: 24px; cursor: pointer; opacity: .45; display: none; }
   #gear:hover { opacity: 1; }
+  .panel :focus { outline: 4px solid #ffd34d; outline-offset: 2px; }
+  .panel input[type=range]:focus { outline-offset: 6px; }
   kbd { background: #252b5e; border-radius: 5px; padding: 1px 6px; font-size: 12px; color: #fff; }
   @media (max-height: 860px) and (orientation: landscape) {
     #pCalib { width: min(1000px, 96vw); }
@@ -77,7 +79,7 @@
   <h1>✨ Волшебная стена</h1>
   <p>Игры для детей на проекторе: камера смотрит на стену и видит, где ребёнок касается картинки.</p>
   <ol>
-    <li>Подключите ноутбук к проектору по <b>HDMI</b> (режим «Дублировать») или выведите экран телефона на проектор (трансляция экрана).</li>
+    <li>Откройте эту страницу в Chrome <b>прямо на Android-проекторе</b> и вставьте в проектор USB-камеру. Или подключите ноутбук по <b>HDMI</b> («Повторяющийся» режим), или выведите экран телефона на проектор.</li>
     <li>Поставьте камеру <b>рядом с проектором</b>, чтобы она видела всю картинку на стене.</li>
     <li>Нажмите «Настроить камеру» — экран пару раз мигнёт, и всё настроится само.</li>
   </ol>
@@ -89,6 +91,7 @@
     <button class="btn" id="btnMouse">🖱 Без камеры (мышкой или пальцем)</button>
   </div>
   <small>Работает в Chrome / Edge / Яндекс Браузере. Лучше играть в полутёмной комнате.
+    Пульт: стрелки и OK — выбор, «Назад» — в меню (в меню — настройки).
     Клавиши: <kbd>S</kbd> настройки, <kbd>Esc</kbd> меню, <kbd>F</kbd> весь экран, <kbd>D</kbd> показать движение.</small>
 </div>
 
@@ -678,7 +681,7 @@ const Input = {
   circle(x, y, r) { return this.tapCircle(x, y, r) || Vision.touchCircle(x, y, r); },
   rect(x, y, w, h) { return this.tapRect(x, y, w, h) || Vision.touchRect(x, y, w, h); }
 };
-canvas.addEventListener('pointerdown', e => { Sound.init(); Input.down = true; Input.taps.push({ x: e.clientX, y: e.clientY }); Input.drags.push({ x: e.clientX, y: e.clientY }); });
+canvas.addEventListener('pointerdown', e => { Sound.init(); Remote.shown = false; Input.down = true; Input.taps.push({ x: e.clientX, y: e.clientY }); Input.drags.push({ x: e.clientX, y: e.clientY }); });
 canvas.addEventListener('pointermove', e => { if (Input.down) Input.drags.push({ x: e.clientX, y: e.clientY }); });
 window.addEventListener('pointerup', () => { Input.down = false; });
 window.addEventListener('pointercancel', () => { Input.down = false; });
@@ -766,6 +769,7 @@ const Home = {
     if (this.hot.charge > 0.02) { c.strokeStyle = '#ffd34d'; c.lineWidth = this.r * 0.14; c.beginPath(); c.arc(this.x, this.y, this.r * 1.55, -Math.PI / 2, -Math.PI / 2 + TAU * this.hot.charge); c.stroke(); }
   }
 };
+function homeTarget() { Home.layout(); return { x: Home.x, y: Home.y }; }
 function scoreBadge(c, n, icon = '⭐') {
   const s = Math.min(W, H) * 0.075, x = W - s * 0.6, y = s * 1.1;
   text(c, String(n), x - s * 1.05, y, s * 1.05, '#fff', 'right', 'rgba(0,0,0,.45)');
@@ -869,8 +873,15 @@ const Scenes = {};
 let scene = null, sceneName = '';
 function go(name) {
   if (scene && scene.exit) scene.exit();
+  const from = sceneName;
   scene = Scenes[name]; sceneName = name; FX.list.length = 0;
   if (scene.enter) scene.enter();
+  // курсор пульта сразу встаёт на кнопку нового экрана (в меню — на игру, из которой вышли)
+  if (typeof Remote !== 'undefined' && Remote.shown && scene.targets) {
+    const T = scene.targets(), gi = GAMES.findIndex(g => g.id === from);
+    const t = name === 'menu' && gi >= 0 ? T[gi] : T.reduce((b, q) => Math.hypot(q.x - Remote.x, q.y - Remote.y) < Math.hypot(b.x - Remote.x, b.y - Remote.y) ? q : b);
+    Remote.x = t.x; Remote.y = t.y;
+  }
 }
 const GAMES = [
   { id: 'balloons', e: '🎈', name: 'Шарики', c: ['#ff8a8a', '#ff3d6e'] },
@@ -889,6 +900,7 @@ Scenes.menu = {
     const tw = (right - left - gap * 2) / 3, th = (bottom - top - gap) / 2;
     return GAMES.map((g, i) => ({ x: left + (i % 3) * (tw + gap), y: top + Math.floor(i / 3) * (th + gap), w: tw, h: th }));
   },
+  targets() { return this.layout().map(r => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 })); },
   update(dt) {
     const L = this.layout();
     for (let i = 0; i < GAMES.length; i++) {
@@ -904,6 +916,7 @@ Scenes.menu = {
       for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(255,255,255,${rand(0.04, 0.1)})`; g.beginPath(); g.arc(rand(0, W), rand(0, H), rand(10, Math.min(W, H) * 0.08), 0, TAU); g.fill(); }
     });
     text(c, 'Во что поиграем?', W / 2, H * 0.1, Math.min(W * 0.06, H * 0.09), '#fff', 'center', 'rgba(0,0,0,.35)');
+    if (Remote.shown) text(c, 'Пульт: стрелки — выбрать, OK — играть, «Назад» — настройки', W / 2, H * 0.162, Math.min(W * 0.021, H * 0.032), 'rgba(255,255,255,.85)', 'center', null, 600);
     const L = this.layout();
     GAMES.forEach((g, i) => {
       const r = L[i], rad = Math.min(r.w, r.h) * 0.14;
@@ -913,6 +926,10 @@ Scenes.menu = {
       emoji(c, g.e, r.x + r.w / 2, r.y + r.h * 0.42, Math.min(r.w, r.h) * 0.52);
       text(c, g.name, r.x + r.w / 2, r.y + r.h * 0.85, Math.min(r.h * 0.14, r.w * 0.13), '#fff', 'center', 'rgba(0,0,0,.3)');
       const ch = this.hots[i].charge;
+      if (Remote.shown && !UI.open && Remote.x >= r.x && Remote.x <= r.x + r.w && Remote.y >= r.y && Remote.y <= r.y + r.h) {
+        c.strokeStyle = '#fff'; c.lineWidth = 10; rrect(c, r.x - 9, r.y - 9, r.w + 18, r.h + 18, rad + 8); c.stroke();
+        c.strokeStyle = '#ffd34d'; c.lineWidth = 5; rrect(c, r.x - 9, r.y - 9, r.w + 18, r.h + 18, rad + 8); c.stroke();
+      }
       if (ch > 0.02) { c.strokeStyle = `rgba(255,236,120,${0.4 + ch * 0.6})`; c.lineWidth = 6 + ch * 8; rrect(c, r.x - 5, r.y - 5, r.w + 10, r.h + 10, rad + 4); c.stroke(); }
     });
   }
@@ -1009,6 +1026,7 @@ Scenes.cards = {
     const ar = Math.min(side * 0.42, H * 0.12);
     return { cards, ar, left: { x: side / 2, y: H * 0.56 }, right: { x: W - side / 2, y: H * 0.56 } };
   },
+  targets() { const L = this.layout(); return [homeTarget(), L.left, L.right, ...L.cards.map(r => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 }))]; },
   update(dt) {
     if (Home.update(dt)) return;
     const L = this.layout(), pg = this.pages[this.pi];
@@ -1067,6 +1085,7 @@ Scenes.quiz = {
     const cw = (W - side * 2 - gap * 3) / 4, ch = Math.min(bottom - top, cw * 1.45), y = top + (bottom - top - ch) / 2;
     return this.opts.map((o, k) => ({ x: side + k * (cw + gap), y, w: cw, h: ch }));
   },
+  targets() { return [homeTarget(), { x: W - Math.min(W, H) * 0.09, y: H * 0.11 }, ...this.layout().map(r => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 }))]; },
   update(dt) {
     if (Home.update(dt)) return;
     this.t += dt; this.lockT = Math.max(0, this.lockT - dt); this.repeatT += dt;
@@ -1126,6 +1145,7 @@ Scenes.piano = {
     const kw = (W - side * 2 - gap * (NOTES.length - 1)) / NOTES.length;
     return NOTES.map((n, i) => ({ x: side + i * (kw + gap), y: top, w: kw, h: bottom - top }));
   },
+  targets() { return [homeTarget(), ...this.layout().map(r => ({ x: r.x + r.w / 2, y: r.y + r.h * 0.55 }))]; },
   update(dt) {
     if (Home.update(dt)) return;
     this.layout().forEach((r, i) => {
@@ -1159,6 +1179,7 @@ Scenes.moles = {
     const R = Math.min(W / 8.5, H / 5.6), xs = [W * 0.2, W * 0.5, W * 0.8], ys = [H * 0.45, H * 0.85];
     const out = []; for (let j = 0; j < 2; j++) for (let i = 0; i < 3; i++) out.push({ x: xs[i], y: ys[j], R }); return out;
   },
+  targets() { return [homeTarget(), ...this.layout().map(h => ({ x: h.x, y: h.y - h.R * 0.55 }))]; },
   update(dt) {
     if (Home.update(dt)) return;
     const L = this.layout(); this.spawnT -= dt;
@@ -1240,7 +1261,7 @@ Scenes.magic = {
     this.ensure();
     bg('magic', g => { vgrad(g, '#3b3aa6', '#1f5c9e'); for (let i = 0; i < 30; i++) { g.fillStyle = `rgba(255,255,255,${rand(0.03, 0.08)})`; g.beginPath(); g.arc(rand(0, W), rand(0, H), rand(4, 30), 0, TAU); g.fill(); } });
     c.drawImage(this.paint, 0, 0, W, H);
-    if (!Vision.live && !Input.down && FX.list.length === 0) text(c, S.useCam ? 'Помаши рукой у стены!' : 'Води пальцем или мышкой!', W / 2, H / 2, Math.min(W * 0.05, H * 0.07), 'rgba(255,255,255,.75)');
+    if (!Vision.live && !Input.down && !Remote.down && FX.list.length === 0) text(c, S.useCam ? 'Помаши рукой у стены!' : (Remote.shown ? 'Держи OK и води стрелками!' : 'Води пальцем или мышкой!'), W / 2, H / 2, Math.min(W * 0.05, H * 0.07), 'rgba(255,255,255,.75)');
     Home.draw(c);
   }
 };
@@ -1255,6 +1276,8 @@ const UI = {
   show(id) {
     this.hideAll(); if (!id) return;
     $(id).style.display = 'block'; this.open = id; $('#gear').style.display = 'none';
+    const first = { '#pWelcome': $('#btnPlay').style.display !== 'none' ? '#btnPlay' : '#btnCam', '#pCalib': '#btnAuto', '#pSettings': '#btnCloseSet' }[id];
+    setTimeout(() => { const el = $(first); if (el && this.open === id) el.focus(); }, 30);
   }
 };
 let started = false, sceneBeforeCalib = 'menu';
@@ -1268,7 +1291,7 @@ async function keepAwake() { try { if (navigator.wakeLock) wakeLock = await navi
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && started) keepAwake(); });
 
 function startPlay() {
-  started = true; UI.hideAll(); go('menu'); keepAwake();
+  started = true; UI.hideAll(); go('menu'); keepAwake(); trapBack();
 }
 async function openCalib() {
   Sound.init();
@@ -1277,12 +1300,19 @@ async function openCalib() {
   const st = $('#calibStatus'); st.className = '';
   if (!Vision.ready) {
     st.textContent = 'Включаю камеру…';
-    try { await Vision.start(S.deviceId); } catch (e) { st.className = 'err'; st.textContent = 'Нет доступа к камере: ' + (e.message || e.name) + '. Разрешите камеру в браузере.'; return; }
+    try { await Vision.start(S.deviceId); } catch (e) { st.className = 'err'; st.textContent = camError(e); return; }
   }
   S.useCam = true; save(); syncSettings();
   await fillCameraList();
   if (!S.corners) { st.textContent = 'Нажмите «✨ Автонастройка»'; }
   else { st.className = 'ok'; st.textContent = 'Камера настроена. Можно проверить или настроить заново.'; }
+}
+function camError(e) {
+  const n = e && e.name;
+  if (n === 'NotFoundError' || n === 'OverconstrainedError') return 'Камера не найдена. Проверьте, что USB-камера вставлена (на проекторе — в его USB-разъём), и обновите страницу. Если проектор не видит USB-камеры, запустите игру с ноутбука или телефона.';
+  if (n === 'NotAllowedError' || n === 'SecurityError') return 'Браузер запретил камеру. Разрешите доступ к камере для этого сайта (значок слева от адреса) и нажмите ещё раз.';
+  if (n === 'NotReadableError' || n === 'AbortError') return 'Камера занята другим приложением. Закройте его и попробуйте снова.';
+  return 'Нет доступа к камере: ' + ((e && (e.message || e.name)) || 'неизвестная ошибка');
 }
 async function fillCameraList() {
   const sel = $('#camSel'), cams = await Vision.cameras(), cur = S.deviceId;
@@ -1306,7 +1336,7 @@ $('#btnAuto').addEventListener('click', async () => {
 $('#btnReset').addEventListener('click', () => { S.corners = DEFAULT_CORNERS.map(p => p.slice()); save(); Vision.rebuild(); $('#calibStatus').className = ''; $('#calibStatus').textContent = 'Перетащите кружки 1-2-3-4 на углы проекции.'; });
 $('#btnCalibDone').addEventListener('click', () => {
   if (!S.corners) { S.corners = DEFAULT_CORNERS.map(p => p.slice()); save(); Vision.rebuild(); }
-  goFullscreen(); started = true; UI.hideAll(); go(sceneBeforeCalib === 'calib' ? 'menu' : sceneBeforeCalib); keepAwake();
+  goFullscreen(); started = true; UI.hideAll(); go(sceneBeforeCalib === 'calib' ? 'menu' : sceneBeforeCalib); keepAwake(); trapBack();
 });
 
 // Перетаскивание углов в окне камеры
@@ -1357,7 +1387,7 @@ $('#sparkles').addEventListener('change', e => { S.sparkles = e.target.checked; 
 $('#debug').addEventListener('change', e => { S.debug = e.target.checked; save(); });
 $('#useCam').addEventListener('change', async e => {
   S.useCam = e.target.checked; save();
-  if (S.useCam && !Vision.ready) { try { await Vision.start(S.deviceId); } catch (err) { S.useCam = false; save(); syncSettings(); alert('Не удалось включить камеру: ' + (err.message || err.name)); } }
+  if (S.useCam && !Vision.ready) { try { await Vision.start(S.deviceId); } catch (err) { S.useCam = false; save(); syncSettings(); alert(camError(err)); } }
 });
 $('#btnToCalib').addEventListener('click', () => openCalib());
 $('#btnFull').addEventListener('click', () => goFullscreen());
@@ -1368,30 +1398,108 @@ $('#gear').addEventListener('click', () => { syncSettings(); UI.show('#pSettings
 if (S.useCam && S.corners) { $('#btnPlay').style.display = 'block'; $('#btnCam').textContent = '📷 Перенастроить камеру'; }
 $('#btnPlay').addEventListener('click', async () => {
   Sound.init(); goFullscreen();
-  try { await Vision.start(S.deviceId); } catch (e) { S.useCam = false; save(); alert('Камера не включилась — играем мышкой. ' + (e.message || '')); }
+  try { await Vision.start(S.deviceId); } catch (e) { S.useCam = false; save(); alert(camError(e) + ' Пока играем без камеры.'); }
   startPlay();
 });
 $('#btnCam').addEventListener('click', () => { goFullscreen(); openCalib(); });
 $('#btnMouse').addEventListener('click', () => { Sound.init(); S.useCam = false; save(); goFullscreen(); startPlay(); });
 
-// Клавиатура
+/* =====================================================================
+   Пульт проектора / клавиатура: стрелки, OK, «Назад»
+   ===================================================================== */
+const Remote = {
+  x: 0, y: 0, shown: false, lastT: -1e9, down: false,
+  touch() { if (!this.shown) { this.x = W / 2; this.y = H / 2; } this.shown = true; this.lastT = performance.now(); },
+  // переход к ближайшей цели в направлении стрелки (карточки, клавиши, плитки меню)
+  arrow(dx, dy, fast) {
+    const fresh = !this.shown; this.touch();
+    const T = scene && scene.targets ? scene.targets() : null;
+    if (T && T.length) {
+      if (fresh) { const c = T.reduce((b, t) => Math.hypot(t.x - W / 2, t.y - H / 2) < Math.hypot(b.x - W / 2, b.y - H / 2) ? t : b); this.x = c.x; this.y = c.y; return; }
+      let best = null, bs = Infinity;
+      for (const t of T) {
+        const vx = t.x - this.x, vy = t.y - this.y, along = vx * dx + vy * dy;
+        if (along < 8) continue;
+        const perp = Math.abs(vx * dy - vy * dx), sc = along + perp * 2.2;
+        if (sc < bs) { bs = sc; best = t; }
+      }
+      if (best) { this.x = best.x; this.y = best.y; Sound.click(); }
+    } else {
+      const st = Math.min(W, H) * (fast ? 0.09 : 0.055);
+      this.x = clamp(this.x + dx * st, 0, W); this.y = clamp(this.y + dy * st, 0, H);
+      if (this.down) Input.drags.push({ x: this.x, y: this.y });
+    }
+  },
+  ok() {
+    this.touch();
+    const el = document.elementFromPoint(this.x, this.y);
+    if (!el || el === canvas) { Input.taps.push({ x: this.x, y: this.y }); Input.drags.push({ x: this.x, y: this.y }); }
+    else if (el.click) el.click();
+  },
+  draw(c) {
+    if (!this.shown || UI.open) return;
+    if (performance.now() - this.lastT > 10000) { this.shown = false; return; }
+    const r = Math.min(W, H) * 0.06;
+    c.lineWidth = r * 0.3; c.strokeStyle = 'rgba(0,0,0,.5)'; c.beginPath(); c.arc(this.x, this.y, r, 0, TAU); c.stroke();
+    c.lineWidth = r * 0.16; c.strokeStyle = '#ffe14d'; c.beginPath(); c.arc(this.x, this.y, r, 0, TAU); c.stroke();
+    emoji(c, '👆', this.x + r * 0.4, this.y + r * 1.15, r * 1.4);
+  }
+};
+// «Назад»: закрыть панель → выйти в меню → (в меню) открыть настройки
+function backAction() {
+  if (UI.open === '#pSettings') { UI.hideAll(); return; }
+  if (UI.open === '#pCalib') { if (started) $('#btnCalibDone').click(); return; }
+  if (UI.open) return;
+  if (!started) return;
+  if (sceneName !== 'menu') go('menu');
+  else { syncSettings(); UI.show('#pSettings'); }
+}
+// Кнопка «Назад» на Android — это шаг назад в истории браузера: перехватываем его
+let backTrapped = false;
+function trapBack() { if (backTrapped) return; backTrapped = true; history.pushState({ wall: 1 }, ''); }
+window.addEventListener('popstate', () => { if (!backTrapped) return; backAction(); history.pushState({ wall: 1 }, ''); });
+
+function panelFocusables() {
+  return [...$(UI.open).querySelectorAll('button, input, select')].filter(el => el.offsetParent !== null && !el.disabled);
+}
 window.addEventListener('keydown', e => {
-  if (e.target && e.target.tagName === 'SELECT') return;
   Sound.init();
+  const k = e.key, ae = document.activeElement;
+  const isOk = k === 'Enter' || e.code === 'NumpadEnter' || k === 'Select' || e.keyCode === 23;
+  const dir = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[k];
+  if (k === 'Escape' || k === 'GoBack' || k === 'BrowserBack') { e.preventDefault(); backAction(); return; }
+  if (k === 'ContextMenu' || k === 'Menu') { if (started && !UI.open) { e.preventDefault(); syncSettings(); UI.show('#pSettings'); } return; }
+  if (UI.open) {
+    if (ae && ae.tagName === 'SELECT') return;                       // список камер: стрелки — свои
+    if (dir) {
+      if (ae && ae.type === 'range' && dir[0]) return;                // ползунок: влево/вправо — меняет значение
+      const L = panelFocusables(); if (!L.length) return;
+      e.preventDefault();
+      let i = L.indexOf(ae); i = i < 0 ? 0 : clamp(i + (dir[0] + dir[1] > 0 ? 1 : -1), 0, L.length - 1);
+      L[i].focus(); if (L[i].scrollIntoView) L[i].scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    if (isOk && ae && ae.type === 'checkbox') { e.preventDefault(); ae.click(); return; }
+    if (isOk && ae && ae.tagName === 'BUTTON') return;               // кнопку нажмёт сам браузер
+  } else {
+    if (dir) { e.preventDefault(); Remote.arrow(dir[0], dir[1], e.repeat); return; }
+    if (isOk || k === ' ') { e.preventDefault(); if (!e.repeat) Remote.ok(); Remote.down = true; return; }
+  }
   switch (e.code) {
-    case 'Escape': if (UI.open === '#pSettings') UI.hideAll(); else if (!UI.open && started) go('menu'); break;
     case 'KeyS': if (!started) break; if (UI.open === '#pSettings') UI.hideAll(); else if (!UI.open) { syncSettings(); UI.show('#pSettings'); } break;
     case 'KeyF': goFullscreen(); break;
     case 'KeyD': S.debug = !S.debug; save(); syncSettings(); break;
     case 'KeyC': if (started && UI.open !== '#pCalib') openCalib(); break;
   }
 });
+window.addEventListener('keyup', e => { if (e.key === 'Enter' || e.key === ' ' || e.keyCode === 23) Remote.down = false; });
 
 /* =====================================================================
    Главный цикл
    ===================================================================== */
 function resize() {
-  W = window.innerWidth; H = window.innerHeight; SC = Math.min(window.devicePixelRatio || 1, 1.5);
+  W = window.innerWidth; H = window.innerHeight;
+  SC = Math.min(window.devicePixelRatio || 1, /Android/i.test(navigator.userAgent) ? Math.max(1, 1300 / W) : 1.5);
   canvas.width = Math.round(W * SC); canvas.height = Math.round(H * SC);
   ctx.setTransform(SC, 0, 0, SC, 0, 0);
   bgCache.clear(); Vision.rebuild();
@@ -1418,6 +1526,7 @@ function frame(now) {
   ctx.setTransform(SC, 0, 0, SC, 0, 0);
   scene.draw(ctx, now);
   FX.draw(ctx);
+  Remote.draw(ctx);
   if (S.debug && S.useCam && Vision.lut) {
     const w = W * 0.24, h = w * Vision.GH / Vision.GW, x = W - w - 12, y = H - h - 12;
     ctx.fillStyle = '#000'; ctx.fillRect(x - 3, y - 3, w + 6, h + 6); Vision.drawView(ctx, x, y, w, h);
@@ -1431,7 +1540,7 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // для отладки и автотестов
-window.__wall = { S, Vision, Input, FX, go, scenes: Scenes, get scene() { return sceneName; }, autoCalibrate, startPlay, UI };
+window.__wall = { S, Vision, Input, FX, Remote, go, scenes: Scenes, get scene() { return sceneName; }, autoCalibrate, startPlay, UI };
 })();
 </script>
 </body>
