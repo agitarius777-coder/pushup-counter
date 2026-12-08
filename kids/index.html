@@ -1457,7 +1457,7 @@ function usbHint() {
   const usb = (info && info.usbVideo) || [];
   const phone = 'Можно взять вместо неё телефон: выберите в списке «📱 Телефон по Wi-Fi».';
   if (usb.length) return `Проектор видит USB-камеру «${usb[0]}», но его Android не даёт приложениям к ней доступ (так бывает у многих проекторов). ${phone}`;
-  return `USB-камера не обнаружена: вставьте её в USB-разъём проектора и нажмите «📷 Камера» ещё раз. ${phone}`;
+  return `USB-камера не обнаружена: вставьте её в USB-разъём проектора, подождите несколько секунд и откройте настройку камеры ещё раз. ${phone}`;
 }
 async function fillCameraList() {
   const sel = $('#camSel'), cams = await Vision.cameras(), cur = S.deviceId;
