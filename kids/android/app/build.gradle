@@ -1,0 +1,56 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Номер сборки на GitHub растёт с каждым запуском — Android разрешает ставить новую версию поверх старой
+def runNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '1') as Integer
+
+android {
+    namespace 'kz.kidswall'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'kz.kidswall'
+        minSdk 24
+        targetSdk 34
+        versionCode runNumber
+        versionName "1.0.${runNumber}"
+    }
+
+    // Ключ для домашних сборок. Он не секретный (пароль ниже), нужен только для того,
+    // чтобы новые версии ставились поверх старых без удаления (и без потери калибровки).
+    signingConfigs {
+        home {
+            storeFile file('kidswall.keystore')
+            storePassword 'kidswall'
+            keyAlias 'kidswall'
+            keyPassword 'kidswall'
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.home
+        }
+        debug {
+            signingConfig signingConfigs.home
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+// Игра — это kids/index.html: кладём его в приложение как есть
+def gameDir = layout.buildDirectory.dir('generated/game').get().asFile
+def copyGame = tasks.register('copyGame', Copy) {
+    from rootProject.file('../index.html')
+    into gameDir
+}
+android.sourceSets.main.assets.srcDir(gameDir)
+tasks.named('preBuild') { dependsOn copyGame }
