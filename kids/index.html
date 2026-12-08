@@ -1,0 +1,1438 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0b1030">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Волшебная стена — игры для проектора</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; color: #fff;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    touch-action: none; user-select: none; -webkit-user-select: none; }
+  #game { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  #flash { position: fixed; inset: 0; z-index: 60; display: none; background: #000; }
+  #cam { position: fixed; width: 2px; height: 2px; opacity: 0; pointer-events: none; left: 0; top: 0; }
+
+  .panel { position: fixed; z-index: 40; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: min(600px, 94vw); max-height: 92vh; overflow: auto; box-sizing: border-box;
+    background: rgba(12, 16, 42, .96); border: 1px solid rgba(255,255,255,.16); border-radius: 22px;
+    padding: 20px 22px; box-shadow: 0 24px 70px rgba(0,0,0,.65); display: none; touch-action: auto; }
+  .panel h1 { margin: 0 0 6px; font-size: 26px; }
+  .panel h2 { margin: 0 0 10px; font-size: 21px; }
+  .panel p, .panel li { color: #c7cbea; font-size: 15px; line-height: 1.5; }
+  .panel ol { padding-left: 22px; margin: 8px 0 14px; }
+  .panel small { color: #9aa0c8; font-size: 13px; line-height: 1.45; display: block; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0; }
+  .btn { flex: 1 1 auto; min-height: 48px; padding: 10px 16px; border: 0; border-radius: 14px; cursor: pointer;
+    font: 700 16px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #fff;
+    background: rgba(255,255,255,.12); }
+  .btn:hover { background: rgba(255,255,255,.2); }
+  .btn.main { background: linear-gradient(135deg, #4f7cff, #8a4dff); }
+  .btn.go { background: linear-gradient(135deg, #20c46b, #13a36f); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .field { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 12px; margin: 10px 0; }
+  .field label { font-size: 15px; color: #dfe2ff; }
+  .field output { font-size: 14px; color: #9aa0c8; min-width: 54px; text-align: right; }
+  .field input[type=range] { grid-column: 1 / -1; width: 100%; }
+  .check { display: flex; align-items: center; gap: 10px; margin: 8px 0; font-size: 15px; color: #dfe2ff; }
+  .check input { width: 22px; height: 22px; }
+  select { width: 100%; min-height: 42px; border-radius: 10px; border: 1px solid rgba(255,255,255,.2);
+    background: #1b2150; color: #fff; font-size: 15px; padding: 0 10px; }
+  #prev { width: 100%; display: block; border-radius: 12px; background: #000; touch-action: none; cursor: crosshair; }
+  #testView { width: 100%; display: block; border-radius: 10px; background: #000; image-rendering: pixelated; }
+  .calib-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+  #calibStatus { min-height: 22px; font-weight: 600; color: #ffd36b; font-size: 15px; margin: 6px 0; }
+  #calibStatus.ok { color: #6be585; }
+  #calibStatus.err { color: #ff7a7a; }
+  #gear { position: fixed; right: 10px; bottom: 10px; z-index: 30; width: 46px; height: 46px; border-radius: 50%;
+    border: 0; background: rgba(0,0,0,.35); color: #fff; font-size: 24px; cursor: pointer; opacity: .45; display: none; }
+  #gear:hover { opacity: 1; }
+  kbd { background: #252b5e; border-radius: 5px; padding: 1px 6px; font-size: 12px; color: #fff; }
+  @media (max-height: 860px) and (orientation: landscape) {
+    #pCalib { width: min(1000px, 96vw); }
+    .calib-grid { grid-template-columns: 1.2fr 1fr; align-items: start; }
+  }
+  @media (max-height: 560px) and (orientation: landscape) {
+    .panel { width: 96vw; max-height: 96vh; padding: 12px 16px; }
+    #pCalib { width: 96vw; }
+    .panel h1 { font-size: 21px; } .panel h2 { font-size: 18px; margin-bottom: 6px; }
+    .panel p, .panel li { font-size: 13.5px; } .panel ol { margin: 4px 0 8px; }
+    .row { margin: 8px 0; } .btn { min-height: 42px; font-size: 15px; }
+    .calib-hint { display: none !important; }
+    #testView { max-height: 24vh; width: auto; max-width: 100%; }
+    #prev { max-height: 70vh; width: auto; max-width: 100%; }
+    #pCalib p { margin: 4px 0; }
+  }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<video id="cam" playsinline muted autoplay></video>
+<div id="flash"></div>
+<button id="gear" title="Настройки (S)">⚙️</button>
+
+<!-- ===== Приветствие ===== -->
+<div class="panel" id="pWelcome">
+  <h1>✨ Волшебная стена</h1>
+  <p>Игры для детей на проекторе: камера смотрит на стену и видит, где ребёнок касается картинки.</p>
+  <ol>
+    <li>Подключите ноутбук к проектору по <b>HDMI</b> (режим «Дублировать») или выведите экран телефона на проектор (трансляция экрана).</li>
+    <li>Поставьте камеру <b>рядом с проектором</b>, чтобы она видела всю картинку на стене.</li>
+    <li>Нажмите «Настроить камеру» — экран пару раз мигнёт, и всё настроится само.</li>
+  </ol>
+  <div class="row">
+    <button class="btn go" id="btnPlay" style="display:none">▶ Играть</button>
+    <button class="btn main" id="btnCam">📷 Настроить камеру</button>
+  </div>
+  <div class="row">
+    <button class="btn" id="btnMouse">🖱 Без камеры (мышкой или пальцем)</button>
+  </div>
+  <small>Работает в Chrome / Edge / Яндекс Браузере. Лучше играть в полутёмной комнате.
+    Клавиши: <kbd>S</kbd> настройки, <kbd>Esc</kbd> меню, <kbd>F</kbd> весь экран, <kbd>D</kbd> показать движение.</small>
+</div>
+
+<!-- ===== Калибровка ===== -->
+<div class="panel" id="pCalib">
+  <h2>📷 Настройка камеры</h2>
+  <div class="calib-grid">
+    <div>
+      <canvas id="prev" width="640" height="480"></canvas>
+      <div id="calibStatus"></div>
+    </div>
+    <div>
+      <select id="camSel"></select>
+      <div class="row">
+        <button class="btn main" id="btnAuto">✨ Автонастройка</button>
+        <button class="btn" id="btnReset">↺ Углы</button>
+      </div>
+      <small class="calib-hint">Нажмите «Автонастройка» — стена мигнёт чёрным и белым. Если углы встали неточно,
+        перетащите кружки 1-2-3-4 в окне камеры на такие же цветные кружки в углах проекции.</small>
+      <p style="margin:10px 0 4px">Проверка: помашите рукой у стены — движение подсветится красным.</p>
+      <canvas id="testView" width="128" height="72"></canvas>
+      <div class="row">
+        <button class="btn go" id="btnCalibDone">Готово ✓</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Настройки ===== -->
+<div class="panel" id="pSettings">
+  <h2>⚙️ Настройки</h2>
+  <div class="row">
+    <button class="btn main" id="btnToCalib">📷 Камера и калибровка</button>
+  </div>
+  <label class="check"><input type="checkbox" id="useCam"> Управление касанием стены (камера)</label>
+  <div class="field">
+    <label for="sens">Чувствительность</label><output id="sensOut"></output>
+    <input type="range" id="sens" min="1" max="10" step="1">
+  </div>
+  <div class="field">
+    <label for="margin">Минимальный запас по задержке (увеличьте, если игры срабатывают сами)</label><output id="marginOut"></output>
+    <input type="range" id="margin" min="40" max="400" step="10">
+    <small id="latInfo" style="grid-column:1/-1"></small>
+  </div>
+  <div class="field">
+    <label for="vol">Громкость</label><output id="volOut"></output>
+    <input type="range" id="vol" min="0" max="1" step="0.05">
+  </div>
+  <label class="check"><input type="checkbox" id="voice"> Голос (называет животных, цвета…)</label>
+  <label class="check"><input type="checkbox" id="sparkles"> Искорки там, где движение</label>
+  <label class="check"><input type="checkbox" id="debug"> Показать, что видит камера (в углу)</label>
+  <div class="row">
+    <button class="btn" id="btnFull">⛶ Весь экран</button>
+    <button class="btn go" id="btnCloseSet">Закрыть</button>
+  </div>
+  <small>Клавиши: <kbd>S</kbd> настройки, <kbd>Esc</kbd> меню, <kbd>F</kbd> весь экран, <kbd>D</kbd> что видит камера, <kbd>C</kbd> калибровка.</small>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+/* =====================================================================
+   Базовое
+   ===================================================================== */
+const $ = s => document.querySelector(s);
+const canvas = $('#game');
+const ctx = canvas.getContext('2d', { alpha: false });
+let W = 800, H = 450, SC = 1;
+const TAU = Math.PI * 2;
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+const EMOJI_FONT = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Twemoji Mozilla", sans-serif';
+
+/* ---------- Настройки (сохраняются в браузере) ---------- */
+const DEFAULTS = { corners: null, deviceId: '', sens: 6, margin: 70, latency: 200, vol: 0.8, voice: true, sparkles: true, debug: false, useCam: false };
+const S = Object.assign({}, DEFAULTS, (() => { try { return JSON.parse(localStorage.getItem('kidswall.v1')) || {}; } catch (e) { return {}; } })());
+function save() { try { localStorage.setItem('kidswall.v1', JSON.stringify(S)); } catch (e) {} }
+
+/* ---------- Цвета ---------- */
+function hexRgb(h) { h = h.replace('#', ''); if (h.length === 3) h = h.split('').map(c => c + c).join(''); const n = parseInt(h, 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+function mix(hex, to, k) { const a = hexRgb(hex), b = to === 'w' ? [255, 255, 255] : [0, 0, 0]; return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * k)).join(',')})`; }
+const RAINBOW = ['#ff4d4d', '#ff9f1a', '#ffe14d', '#4dd964', '#3fb6ff', '#7b61ff', '#ff5fb7'];
+
+/* ---------- Рисование ---------- */
+function rrect(c, x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
+}
+function starPath(c, x, y, r, rot = 0, n = 5, inner = 0.48) {
+  c.beginPath();
+  for (let i = 0; i < n * 2; i++) { const a = rot - Math.PI / 2 + i * Math.PI / n, rr = i % 2 ? r * inner : r; c.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+  c.closePath();
+}
+function heartPath(c, x, y, s) {
+  c.beginPath(); c.moveTo(x, y + s * 0.35);
+  c.bezierCurveTo(x - s * 0.95, y - s * 0.25, x - s * 0.45, y - s * 0.95, x, y - s * 0.42);
+  c.bezierCurveTo(x + s * 0.45, y - s * 0.95, x + s * 0.95, y - s * 0.25, x, y + s * 0.35);
+  c.closePath();
+}
+function text(c, str, x, y, size, color = '#fff', align = 'center', stroke = 'rgba(0,0,0,.35)', weight = 900) {
+  c.font = `${weight} ${Math.round(size)}px ${FONT}`; c.textAlign = align; c.textBaseline = 'middle';
+  if (stroke) { c.lineJoin = 'round'; c.lineWidth = Math.max(2, size * 0.12); c.strokeStyle = stroke; c.strokeText(str, x, y); }
+  c.fillStyle = color; c.fillText(str, x, y);
+}
+// Кэш эмодзи-спрайтов (fillText с эмодзи медленный на многих устройствах)
+const spriteCache = new Map();
+function sprite(e, size) {
+  const q = clamp(Math.round(size / 16) * 16, 16, 512);
+  const key = e + '|' + q;
+  let s = spriteCache.get(key);
+  if (!s) {
+    if (spriteCache.size > 500) spriteCache.clear();
+    s = document.createElement('canvas'); s.width = s.height = Math.ceil(q * 1.35);
+    const g = s.getContext('2d'); g.font = `${q}px ${EMOJI_FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(e, s.width / 2, s.height / 2 + q * 0.06); s._q = q; spriteCache.set(key, s);
+  }
+  return s;
+}
+function emoji(c, e, x, y, size, rot = 0, alpha = 1) {
+  const s = sprite(e, size * SC), dd = s.width * size / s._q;
+  c.save(); c.globalAlpha *= alpha; c.translate(x, y); if (rot) c.rotate(rot);
+  c.drawImage(s, -dd / 2, -dd / 2, dd, dd); c.restore();
+}
+// Кэш фонов сцен
+const bgCache = new Map();
+function bg(name, draw) {
+  const key = name + W + 'x' + H + 'x' + SC;
+  let b = bgCache.get(key);
+  if (!b) {
+    b = document.createElement('canvas'); b.width = Math.round(W * SC); b.height = Math.round(H * SC);
+    const g = b.getContext('2d'); g.setTransform(SC, 0, 0, SC, 0, 0); draw(g); bgCache.set(key, b);
+  }
+  ctx.drawImage(b, 0, 0, W, H);
+}
+function vgrad(c, top, bottom) { const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, top); g.addColorStop(1, bottom); c.fillStyle = g; c.fillRect(0, 0, W, H); }
+
+/* =====================================================================
+   Звук (синтез, без файлов)
+   ===================================================================== */
+const Sound = {
+  ac: null, master: null, nbuf: null,
+  init() {
+    if (this.ac) { if (this.ac.state === 'suspended') this.ac.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    this.ac = new AC();
+    this.master = this.ac.createGain(); this.master.gain.value = S.vol;
+    const comp = this.ac.createDynamicsCompressor(); this.master.connect(comp); comp.connect(this.ac.destination);
+    const len = this.ac.sampleRate * 0.5; this.nbuf = this.ac.createBuffer(1, len, this.ac.sampleRate);
+    const d = this.nbuf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  },
+  setVol(v) { if (this.master) this.master.gain.value = v; },
+  tone(f, dur, o = {}) {
+    if (!this.ac) return;
+    const t = this.ac.currentTime + (o.delay || 0), osc = this.ac.createOscillator(), g = this.ac.createGain();
+    osc.type = o.type || 'sine'; osc.frequency.setValueAtTime(f, t);
+    if (o.slide) osc.frequency.exponentialRampToValueAtTime(o.slide, t + dur);
+    const peak = o.gain == null ? 0.25 : o.gain;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + (o.attack || 0.006));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(g); g.connect(this.master); osc.start(t); osc.stop(t + dur + 0.05);
+  },
+  noise(dur, o = {}) {
+    if (!this.ac) return;
+    const t = this.ac.currentTime + (o.delay || 0), src = this.ac.createBufferSource(), f = this.ac.createBiquadFilter(), g = this.ac.createGain();
+    src.buffer = this.nbuf; f.type = 'bandpass'; f.frequency.value = o.freq || 1500; f.Q.value = o.q || 1;
+    g.gain.setValueAtTime(o.gain || 0.4, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f); f.connect(g); g.connect(this.master); src.start(t); src.stop(t + dur + 0.02);
+  },
+  pop(p = 1) { this.noise(0.14, { gain: 0.6, freq: 1700 * p, q: 0.7 }); this.tone(700 * p, 0.13, { type: 'triangle', gain: 0.3, slide: 110 * p }); },
+  ding(f = 880) { this.tone(f, 0.7, { gain: 0.22 }); this.tone(f * 2, 0.45, { gain: 0.07 }); this.tone(f * 3, 0.25, { gain: 0.035 }); },
+  note(f) { this.tone(f, 1.1, { type: 'triangle', gain: 0.3 }); this.tone(f * 2, 0.6, { gain: 0.09 }); this.tone(f * 4, 0.18, { gain: 0.03 }); },
+  boing() { this.tone(160, 0.32, { type: 'sine', gain: 0.35, slide: 620 }); this.tone(320, 0.2, { type: 'triangle', gain: 0.1, slide: 900 }); },
+  whoosh() { this.noise(0.35, { gain: 0.25, freq: 600, q: 0.6 }); this.noise(0.25, { gain: 0.18, freq: 1800, q: 0.8, delay: 0.08 }); },
+  success() { [523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.4, { type: 'triangle', gain: 0.22, delay: i * 0.1 })); },
+  fanfare() { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => this.tone(f, i === 5 ? 0.8 : 0.22, { type: 'triangle', gain: 0.24, delay: i * 0.12 })); },
+  wrong() { this.tone(330, 0.22, { gain: 0.2, slide: 250 }); this.tone(250, 0.3, { gain: 0.2, slide: 190, delay: 0.18 }); },
+  click() { this.tone(1100, 0.07, { type: 'square', gain: 0.05 }); },
+  chime(i) { const pent = [523, 587, 659, 784, 880, 1047, 1175, 1319, 1568, 1760]; const f = pent[clamp(i, 0, pent.length - 1)]; this.tone(f, 0.9, { gain: 0.12 }); this.tone(f * 2, 0.4, { gain: 0.04 }); }
+};
+
+/* =====================================================================
+   Голос (синтез речи браузера)
+   ===================================================================== */
+const Voice = {
+  v: null,
+  pick() {
+    const vs = speechSynthesis.getVoices();
+    this.v = vs.find(v => /^ru/i.test(v.lang) && /google/i.test(v.name)) || vs.find(v => /^ru/i.test(v.lang)) || null;
+  },
+  say(t, interrupt = true) {
+    if (!S.voice || !('speechSynthesis' in window)) return;
+    try {
+      if (interrupt) speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(t); u.lang = 'ru-RU'; if (this.v) u.voice = this.v;
+      u.rate = 0.95; u.pitch = 1.15; u.volume = clamp(S.vol + 0.2, 0, 1);
+      speechSynthesis.speak(u);
+    } catch (e) {}
+  }
+};
+if ('speechSynthesis' in window) { Voice.pick(); speechSynthesis.onvoiceschanged = () => Voice.pick(); }
+
+/* =====================================================================
+   Гомография (связь «экран → кадр камеры» по 4 углам)
+   ===================================================================== */
+function solve(A, b) {
+  const n = b.length, M = A.map((r, i) => [...r, b[i]]);
+  for (let c = 0; c < n; c++) {
+    let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+    if (Math.abs(M[p][c]) < 1e-10) return null;
+    [M[c], M[p]] = [M[p], M[c]];
+    for (let r = 0; r < n; r++) if (r !== c) { const k = M[r][c] / M[c][c]; for (let k2 = c; k2 <= n; k2++) M[r][k2] -= k * M[c][k2]; }
+  }
+  return M.map((r, i) => r[n] / r[i]);
+}
+function homography(src, dst) {
+  const A = [], b = [];
+  for (let i = 0; i < 4; i++) {
+    const [x, y] = src[i], [u, v] = dst[i];
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+    A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+  }
+  const h = solve(A, b); return h ? [...h, 1] : null;
+}
+function applyH(h, x, y) { const w = h[6] * x + h[7] * y + h[8]; return [(h[0] * x + h[1] * y + h[2]) / w, (h[3] * x + h[4] * y + h[5]) / w]; }
+
+/* =====================================================================
+   Зрение: камера → сетка в координатах экрана → карта движения
+   ===================================================================== */
+const DEFAULT_CORNERS = [[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]];
+const Vision = {
+  video: $('#cam'), stream: null, ready: false, hasRVFC: false, newFrame: true, mock: false,
+  pc: document.createElement('canvas'), pctx: null, PW: 320, PH: 240,
+  GW: 128, GH: 72, lut: null, hist: null, histT: [0, 0, 0], histN: 0, motion: null, m2: null,
+  rhist: null, rhistN: 0, rc: document.createElement('canvas'), rctx: null,
+  chg: null, tmp: null, dil: null, mask: null, camChg: null, seen: null, stack: null,
+  // кольцо «где менялась картинка» за последние ~2 секунды
+  RN: 128, ringRaw: null, ringDil: null, ringT: null, ringSz: null, ringHead: 0, ringCount: 0,
+  NB: 31, lagScore: null, ov: null, ovT: null, ovS: null, estK: 0,
+  latency: S.latency || 200, spread: 20, dilR: 1,
+  blobs: [], fresh: false, live: false, exclude: null, frames: 0, fpsT: 0, fps: 0,
+
+  async start(deviceId) {
+    this.stop();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('Браузер не даёт доступ к камере (нужен https или Chrome).');
+    const mk = id => ({ audio: false, video: Object.assign({ width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } },
+      id ? { deviceId: { exact: id } } : { facingMode: { ideal: 'environment' } }) });
+    try { this.stream = await navigator.mediaDevices.getUserMedia(mk(deviceId)); }
+    catch (e) { if (!deviceId) throw e; this.stream = await navigator.mediaDevices.getUserMedia(mk('')); }
+    const v = this.video; v.srcObject = this.stream;
+    try { await v.play(); } catch (e) {}
+    const t0 = performance.now();
+    while (!v.videoWidth && performance.now() - t0 < 4000) await wait(50);
+    if (!v.videoWidth) throw new Error('Камера не прислала изображение.');
+    this.PH = Math.round(this.PW * v.videoHeight / v.videoWidth);
+    this.pc.width = this.PW; this.pc.height = this.PH;
+    this.pctx = this.pc.getContext('2d', { willReadFrequently: true });
+    const tr = this.stream.getVideoTracks()[0];
+    S.deviceId = (tr.getSettings && tr.getSettings().deviceId) || deviceId || ''; save();
+    if ('requestVideoFrameCallback' in v) {
+      this.hasRVFC = true;
+      const cb = () => { this.newFrame = true; if (this.stream) v.requestVideoFrameCallback(cb); };
+      v.requestVideoFrameCallback(cb);
+    }
+    this.ready = true; this.histN = 0; this.rebuild();
+  },
+  stop() { if (this.stream) this.stream.getTracks().forEach(t => t.stop()); this.stream = null; this.ready = false; },
+  async cameras() { try { return (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'); } catch (e) { return []; } },
+  grab() { this.pctx.drawImage(this.video, 0, 0, this.PW, this.PH); return this.pctx.getImageData(0, 0, this.PW, this.PH); },
+
+  // Пересчёт сетки и таблицы соответствия «клетка экрана → пиксель камеры»
+  rebuild() {
+    const GW = 128, GH = clamp(Math.round(128 * H / W), 36, 128), n = GW * GH;
+    if (GW !== this.GW || GH !== this.GH || !this.motion) {
+      this.GW = GW; this.GH = GH;
+      const U8 = () => new Uint8Array(n);
+      this.hist = [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
+      this.rhist = [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
+      this.motion = U8(); this.m2 = U8(); this.chg = U8(); this.tmp = U8(); this.dil = U8(); this.mask = U8(); this.camChg = U8();
+      this.seen = U8(); this.stack = new Int32Array(n);
+      this.ringRaw = Array.from({ length: this.RN }, U8); this.ringDil = Array.from({ length: this.RN }, U8);
+      this.ringT = new Float64Array(this.RN); this.ringSz = new Int32Array(this.RN);
+      this.ov = new Float32Array(this.RN); this.ovT = new Float64Array(this.RN); this.ovS = new Float32Array(this.RN);
+      this.lagScore = new Float32Array(this.NB);
+      this.rc.width = GW; this.rc.height = GH; this.rctx = this.rc.getContext('2d');
+      this.rctx.imageSmoothingQuality = 'medium';
+    }
+    this.histN = 0; this.rhistN = 0; this.ringCount = 0; this.lut = null;
+    if (!S.corners || !this.ready) return;
+    const C = S.corners.map(([x, y]) => [x * this.PW, y * this.PH]);
+    const h = homography([[0, 0], [1, 0], [1, 1], [0, 1]], C);
+    if (!h) return;
+    const lut = new Int32Array(n);
+    for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
+      const [x, y] = applyH(h, (i + 0.5) / GW, (j + 0.5) / GH);
+      const px = clamp(Math.round(x - 0.5), 0, this.PW - 2), py = clamp(Math.round(y - 0.5), 0, this.PH - 2);
+      lut[j * GW + i] = py * this.PW + px;
+    }
+    this.lut = lut;
+  },
+  diffT() { return 10 + (10 - S.sens) * 3.5; },              // порог изменения яркости
+  handNeed() { return Math.round(3 + (10 - S.sens) * 2); },  // сколько клеток должно «шевельнуться»
+
+  // Анализ нового кадра камеры
+  process(now, paused) {
+    this.fresh = false; this.live = false;
+    if (!S.useCam || !this.ready || !this.lut) return;
+    if (this.hasRVFC && !this.newFrame) return;
+    this.newFrame = false;
+    if (!this.mock && this.video.readyState < 2) return;
+    const d = this.grab().data, lut = this.lut, P4 = this.PW * 4, n = this.GW * this.GH, GW = this.GW, GH = this.GH;
+    const h = this.hist, cur = h[2]; h[2] = h[1]; h[1] = h[0]; h[0] = cur;
+    const ht = this.histT; ht[2] = ht[1]; ht[1] = ht[0]; ht[0] = now;
+    for (let c = 0; c < n; c++) {
+      const p = lut[c] * 4;
+      cur[c] = (d[p] + d[p + 1] + d[p + 2] + d[p + 4] + d[p + 5] + d[p + 6] + d[p + P4] + d[p + P4 + 1] + d[p + P4 + 2] + d[p + P4 + 4] + d[p + P4 + 5] + d[p + P4 + 6]) / 12;
+    }
+    this.frames++;
+    if (now - this.fpsT > 1000) { this.fps = this.frames * 1000 / (now - this.fpsT); this.frames = 0; this.fpsT = now; }
+    if (++this.histN < 3) return;
+    const ref = h[2], tRef = ht[2], T = this.diffT();
+    // Маска: клетки, где сама картинка менялась в тот момент, который сейчас видит камера (с учётом задержки)
+    this.buildMask(tRef, now);
+    const mask = this.mask, m = this.motion, cc = this.camChg;
+    let ex = null;
+    if (this.exclude) { const r = this.exclude; ex = [Math.floor(r.left / W * GW) - 1, Math.floor(r.top / H * GH) - 1, Math.ceil(r.right / W * GW) + 1, Math.ceil(r.bottom / H * GH) + 1]; }
+    let cnt = 0, un = 0;
+    for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
+      const c = j * GW + i;
+      const v = Math.abs(cur[c] - ref[c]) > T ? 1 : 0; cc[c] = v;
+      if (mask[c] || (ex && i >= ex[0] && i <= ex[2] && j >= ex[1] && j <= ex[3])) { m[c] = 0; continue; }
+      un++; m[c] = v; cnt += v;
+    }
+    if (++this.estK % 2 === 0) this.estimateLatency(tRef, now);
+    // убираем одиночный шум: клетка считается, если рядом есть ещё хотя бы 2 «шевелящихся»
+    const m2 = this.m2;
+    for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
+      const c = j * GW + i; if (!m[c]) { m2[c] = 0; continue; }
+      let k = 0;
+      for (let dj = -1; dj <= 1; dj++) { const jj = j + dj; if (jj < 0 || jj >= GH) continue; for (let di = -1; di <= 1; di++) { const ii = i + di; if ((di || dj) && ii >= 0 && ii < GW) k += m[jj * GW + ii]; } }
+      m2[c] = k >= 2 ? 1 : 0;
+    }
+    this.motion = m2; this.m2 = m;
+    // слишком много движения сразу (камера подстроила яркость, кто-то прошёл перед объективом) — пропускаем кадр
+    if (un > 60 && cnt > un * 0.35) m2.fill(0);
+    this.findBlobs();
+    this.fresh = true; this.live = !paused;
+  },
+  buildMask(tRef, tCur) {
+    const mask = this.mask, n = mask.length, L = this.latency, J = this.margin();
+    const a = tRef - L - J, b = tCur - L + J, RN = this.RN;
+    mask.fill(0);
+    if (!this.ringCount) { mask.fill(1); return; }
+    let oldest = Infinity;
+    for (let q = 0; q < this.ringCount; q++) {
+      const k = (this.ringHead - 1 - q + RN) % RN, t = this.ringT[k];
+      oldest = t;
+      if (t < a) { oldest = -Infinity; break; }
+      if (t > b || !this.ringSz[k]) continue;
+      const dl = this.ringDil[k];
+      for (let c = 0; c < n; c++) if (dl[c]) mask[c] = 1;
+    }
+    if (oldest > a) mask.fill(1); // история короче нужного окна (только что включились) — пока ничего не считаем
+  },
+  // Сама подстраиваемся под задержку «картинка → камера»: ищем сдвиг, при котором изменения картинки
+  // лучше всего совпадают с изменениями в кадре камеры
+  estimateLatency(tRef, tCur) {
+    const C = this.camChg, n = C.length, RN = this.RN;
+    let cs = 0; for (let c = 0; c < n; c += 2) cs += C[c];
+    if (cs < 8) return;
+    let m = 0;
+    for (let q = 0; q < this.ringCount; q++) {
+      const k = (this.ringHead - 1 - q + RN) % RN, t = this.ringT[k];
+      if (tCur - t > this.NB * 33 + 200) break;
+      let o = 0;
+      if (this.ringSz[k]) { const raw = this.ringRaw[k]; for (let c = 0; c < n; c += 2) o += raw[c] & C[c]; }
+      this.ov[m] = o; this.ovT[m] = t; this.ovS[m] = this.ringSz[k] / 2; m++;
+    }
+    const ls = this.lagScore; let best = -1, bi = 0, sum = 0, cntB = 0, fb = -1, fbi = -1;
+    for (let b = 0; b < this.NB; b++) {
+      const lag = b * 33, a = tRef - lag, z = tCur - lag; let so = 0, ss = 0;
+      for (let q = 0; q < m; q++) { const t = this.ovT[q]; if (t >= a && t <= z) { so += this.ov[q]; ss += this.ovS[q]; } }
+      if (ss > 30) { const sc = so / ss; ls[b] = ls[b] * 0.93 + sc * 0.07; if (sc > fb) { fb = sc; fbi = b; } }
+      sum += ls[b]; cntB++;
+      if (ls[b] > best) { best = ls[b]; bi = b; }
+    }
+    const mean = sum / cntB;
+    if (best > 0.12 && best > mean * 1.8) {
+      this.latency += (bi * 33 + 16 - this.latency) * 0.12;
+      if (Math.abs(this.latency - S.latency) > 25) { S.latency = Math.round(this.latency); save(); }
+      // разброс задержки (Wi-Fi «плавает»): по мгновенным оценкам отдельных кадров
+      if (fb > 0.25) { const dev = Math.abs(fbi * 33 + 16 - this.latency); this.spread += (Math.min(dev, 400) - this.spread) * 0.05; }
+    }
+  },
+  margin() { return clamp(Math.max(S.margin, 20 + this.spread * 1.8), 40, 450); },
+  findBlobs() {
+    const { GW, GH } = this, m = this.motion, seen = this.seen, st = this.stack, out = [];
+    seen.fill(0);
+    for (let c0 = 0; c0 < GW * GH; c0++) {
+      if (!m[c0] || seen[c0]) continue;
+      let sp = 0, sx = 0, sy = 0, k = 0; st[sp++] = c0; seen[c0] = 1;
+      while (sp) {
+        const q = st[--sp], qi = q % GW, qj = (q / GW) | 0; sx += qi; sy += qj; k++;
+        for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+          const ii = qi + di, jj = qj + dj; if (ii < 0 || jj < 0 || ii >= GW || jj >= GH) continue;
+          const nc = jj * GW + ii; if (m[nc] && !seen[nc]) { seen[nc] = 1; st[sp++] = nc; }
+        }
+      }
+      if (k >= 4) out.push({ x: (sx / k + 0.5) * W / GW, y: (sy / k + 0.5) * H / GH, n: k });
+    }
+    out.sort((a, b) => b.n - a.n); this.blobs = out.slice(0, 8);
+  },
+  // Запоминаем, где на экране менялась сама картинка (анимации), — там движение в камере не считаем
+  noteRender(now) {
+    if (!S.useCam || !this.lut) return;
+    const { GW, GH } = this, n = GW * GH;
+    this.rctx.drawImage(canvas, 0, 0, GW, GH);
+    const d = this.rctx.getImageData(0, 0, GW, GH).data;
+    const r = this.rhist, r0 = r[2]; r[2] = r[1]; r[1] = r[0]; r[0] = r0;
+    for (let c = 0; c < n; c++) { const p = c * 4; r0[c] = d[p] * 0.3 + d[p + 1] * 0.59 + d[p + 2] * 0.11; }
+    const ch = this.chg, tmp = this.tmp, dil = this.dil, r1 = r[1], r2 = r[2], R = this.dilR;
+    let sz = 0;
+    if (++this.rhistN < 3) { ch.fill(1); sz = n; }
+    else for (let c = 0; c < n; c++) { const v = (Math.abs(r0[c] - r1[c]) > 12 || Math.abs(r0[c] - r2[c]) > 12) ? 1 : 0; ch[c] = v; sz += v; }
+    if (sz) {
+      // расширяем на dilR клеток (неточность калибровки, размытие камеры)
+      for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
+        let v = 0; for (let di = -R; di <= R && !v; di++) { const ii = i + di; if (ii >= 0 && ii < GW) v = ch[j * GW + ii]; } tmp[j * GW + i] = v;
+      }
+      for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
+        let v = 0; for (let dj = -R; dj <= R && !v; dj++) { const jj = j + dj; if (jj >= 0 && jj < GH) v = tmp[jj * GW + i]; } dil[j * GW + i] = v;
+      }
+    }
+    const k = this.ringHead;
+    if (sz) { this.ringRaw[k].set(ch); this.ringDil[k].set(dil); }
+    this.ringT[k] = now; this.ringSz[k] = sz;
+    this.ringHead = (k + 1) % this.RN; this.ringCount = Math.min(this.RN, this.ringCount + 1);
+  },
+  // Есть ли «касание» в круге / прямоугольнике (координаты экрана)
+  touch(x0, y0, x1, y1, cx, cy, r) {
+    if (!this.live) return false;
+    const { GW, GH } = this, sx = GW / W, sy = GH / H, m = this.motion;
+    const i0 = clamp(Math.floor(x0 * sx), 0, GW - 1), i1 = clamp(Math.floor(x1 * sx), 0, GW - 1);
+    const j0 = clamp(Math.floor(y0 * sy), 0, GH - 1), j1 = clamp(Math.floor(y1 * sy), 0, GH - 1);
+    let tot = 0, hit = 0;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      if (r) { const px = (i + 0.5) / sx - cx, py = (j + 0.5) / sy - cy; if (px * px + py * py > r * r) continue; }
+      tot++; hit += m[j * GW + i];
+    }
+    return tot > 0 && hit >= Math.max(3, Math.min(tot * 0.25, this.handNeed()));
+  },
+  touchCircle(x, y, r) { return this.touch(x - r, y - r, x + r, y + r, x, y, r); },
+  touchRect(x, y, w, h) { return this.touch(x, y, x + w, y + h); },
+  // Картинка «что видит камера» в координатах экрана
+  drawView(c, x, y, w, h) {
+    if (!this.hist) return;
+    const { GW, GH } = this, n = GW * GH;
+    if (!this._vc) { this._vc = document.createElement('canvas'); }
+    if (this._vc.width !== GW || this._vc.height !== GH) { this._vc.width = GW; this._vc.height = GH; this._vimg = null; }
+    const vg = this._vc.getContext('2d'); if (!this._vimg) this._vimg = vg.createImageData(GW, GH);
+    const d = this._vimg.data, cur = this.hist[0], m = this.motion, mask = this.mask;
+    for (let c = 0; c < n; c++) {
+      const g = cur[c], p = c * 4;
+      if (m[c]) { d[p] = 255; d[p + 1] = 40; d[p + 2] = 40; }
+      else if (mask[c]) { d[p] = g * 0.5; d[p + 1] = g * 0.6; d[p + 2] = Math.min(255, g * 0.6 + 70); }
+      else { d[p] = d[p + 1] = d[p + 2] = g; }
+      d[p + 3] = 255;
+    }
+    vg.putImageData(this._vimg, 0, 0);
+    c.save(); c.imageSmoothingEnabled = false; c.drawImage(this._vc, x, y, w, h); c.restore();
+  }
+};
+
+/* ---------- Автокалибровка: экран мигает чёрным/белым, ищем светлый четырёхугольник ---------- */
+async function nextCamFrame() {
+  const v = Vision.video;
+  if (Vision.hasRVFC && v.srcObject) await new Promise(r => { let done = false; v.requestVideoFrameCallback(() => { done = true; r(); }); setTimeout(() => { if (!done) r(); }, 120); });
+  else await wait(40);
+}
+async function captureGray(k = 6) {
+  const N = Vision.PW * Vision.PH, acc = new Float32Array(N);
+  for (let f = 0; f < k; f++) {
+    await nextCamFrame();
+    const d = Vision.grab().data;
+    for (let p = 0, q = 0; p < N; p++, q += 4) acc[p] += (d[q] + d[q + 1] + d[q + 2]) / 3;
+  }
+  for (let p = 0; p < N; p++) acc[p] /= k;
+  return acc;
+}
+function otsu(D) {
+  const hist = new Float64Array(256); let N = 0;
+  for (const v of D) { hist[clamp(Math.round(v), 0, 255)]++; N++; }
+  let sum = 0; for (let i = 0; i < 256; i++) sum += i * hist[i];
+  let sB = 0, wB = 0, best = 0, th = 0;
+  for (let t = 0; t < 256; t++) {
+    wB += hist[t]; if (!wB) continue; const wF = N - wB; if (!wF) break;
+    sB += t * hist[t]; const mB = sB / wB, mF = (sum - sB) / wF, between = wB * wF * (mB - mF) * (mB - mF);
+    if (between > best) { best = between; th = t; }
+  }
+  return th;
+}
+const raf2 = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+function meanGray(d) { let s = 0; for (let q = 0; q < d.length; q += 16) s += d[q] + d[q + 1] + d[q + 2]; return s / (d.length / 16) / 3; }
+// Показать цвет на всю стену и записать, как менялась яркость в камере (для измерения задержки)
+async function flashPhase(color, ms) {
+  const flash = $('#flash'); flash.style.background = color; await raf2();
+  const t0 = performance.now(), series = [];
+  while (performance.now() - t0 < ms) { await nextCamFrame(); series.push([performance.now() - t0, meanGray(Vision.grab().data)]); }
+  return series;
+}
+function crossTime(series, from, to) {
+  const mid = (from + to) / 2;
+  for (const [t, v] of series) if ((to > from && v >= mid) || (to < from && v <= mid)) return t;
+  return null;
+}
+async function autoCalibrate() {
+  const flash = $('#flash'), PW = Vision.PW, PH = Vision.PH, N = PW * PH;
+  const settle = 1300;
+  const panel = UI.open; UI.hideAll(true);
+  flash.style.background = '#000'; flash.style.display = 'block';
+  try {
+    await flashPhase('#000', settle); const B1 = await captureGray();
+    const sW = await flashPhase('#fff', settle); const Wt = await captureGray();
+    const sB = await flashPhase('#000', settle); const B2 = await captureGray();
+    flash.style.display = 'none';
+    // задержка: когда камера «увидела» смену чёрного на белый и обратно
+    const lo = meanGray3(B1), hi = meanGray3(Wt), lo2 = meanGray3(B2);
+    const lats = [crossTime(sW, lo, hi), crossTime(sB, hi, lo2)].filter(v => v != null);
+    if (hi - lo > 8 && lats.length) { Vision.latency = lats.reduce((a, b) => a + b, 0) / lats.length; S.latency = Math.round(Vision.latency); save(); }
+    const D = new Float32Array(N); let mx = 0;
+    for (let p = 0; p < N; p++) { D[p] = Math.max(0, Wt[p] - Math.max(B1[p], B2[p])); if (D[p] > mx) mx = D[p]; }
+    if (mx < 20) throw new Error('Камера не видит проекцию. Поверните камеру на стену и выключите яркий свет.');
+    const th = Math.max(otsu(D), 12, mx * 0.18);
+    // самая большая связная светлая область
+    const lab = new Int32Array(N), st = new Int32Array(N); let best = 0, bestId = 0, id = 0;
+    for (let p0 = 0; p0 < N; p0++) {
+      if (D[p0] <= th || lab[p0]) continue;
+      id++; let sp = 0, k = 0; st[sp++] = p0; lab[p0] = id;
+      while (sp) {
+        const q = st[--sp], x = q % PW, y = (q / PW) | 0; k++;
+        if (x > 0 && !lab[q - 1] && D[q - 1] > th) { lab[q - 1] = id; st[sp++] = q - 1; }
+        if (x < PW - 1 && !lab[q + 1] && D[q + 1] > th) { lab[q + 1] = id; st[sp++] = q + 1; }
+        if (y > 0 && !lab[q - PW] && D[q - PW] > th) { lab[q - PW] = id; st[sp++] = q - PW; }
+        if (y < PH - 1 && !lab[q + PW] && D[q + PW] > th) { lab[q + PW] = id; st[sp++] = q + PW; }
+      }
+      if (k > best) { best = k; bestId = id; }
+    }
+    if (best < N * 0.02) throw new Error('Проекция слишком маленькая или не найдена. Поставьте камеру ближе к проектору.');
+    // углы — крайние точки: min(x+y), max(x−y), max(x+y), min(x−y)
+    let tl = [0, 0, 1e9], tr = [0, 0, -1e9], br = [0, 0, -1e9], bl = [0, 0, 1e9], edge = 0;
+    for (let p = 0; p < N; p++) {
+      if (lab[p] !== bestId) continue;
+      const x = p % PW, y = (p / PW) | 0;
+      if (x + y < tl[2]) tl = [x, y, x + y];
+      if (x - y > tr[2]) tr = [x, y, x - y];
+      if (x + y > br[2]) br = [x, y, x + y];
+      if (x - y < bl[2]) bl = [x, y, x - y];
+      if (x === 0 || y === 0 || x === PW - 1 || y === PH - 1) edge++;
+    }
+    const cs = [tl, tr, br, bl].map(([x, y]) => [(x + 0.5) / PW, (y + 0.5) / PH]);
+    const area = Math.abs(polyArea(cs));
+    if (area < 0.02) throw new Error('Не получилось найти углы. Попробуйте ещё раз или поставьте углы вручную.');
+    S.corners = cs; save(); Vision.rebuild();
+    return edge > (PW + PH) * 0.15
+      ? { ok: true, warn: 'Готово, но картинка упирается в край кадра камеры — возможно, камера видит не всю проекцию. Отодвиньте камеру или проверьте углы.' }
+      : { ok: true };
+  } finally {
+    flash.style.display = 'none';
+    UI.show(panel);
+  }
+}
+function meanGray3(a) { let s = 0; for (let i = 0; i < a.length; i += 4) s += a[i]; return s / (a.length / 4); }
+function polyArea(p) { let a = 0; for (let i = 0; i < p.length; i++) { const [x1, y1] = p[i], [x2, y2] = p[(i + 1) % p.length]; a += x1 * y2 - x2 * y1; } return a / 2; }
+
+/* =====================================================================
+   Ввод: касания стены (камера) + мышь / палец
+   ===================================================================== */
+const Input = {
+  taps: [], drags: [], down: false, active: true,
+  tapCircle(x, y, r) { return this.active && this.taps.some(p => (p.x - x) ** 2 + (p.y - y) ** 2 <= r * r); },
+  tapRect(x, y, w, h) { return this.active && this.taps.some(p => p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h); },
+  circle(x, y, r) { return this.tapCircle(x, y, r) || Vision.touchCircle(x, y, r); },
+  rect(x, y, w, h) { return this.tapRect(x, y, w, h) || Vision.touchRect(x, y, w, h); }
+};
+canvas.addEventListener('pointerdown', e => { Sound.init(); Input.down = true; Input.taps.push({ x: e.clientX, y: e.clientY }); Input.drags.push({ x: e.clientX, y: e.clientY }); });
+canvas.addEventListener('pointermove', e => { if (Input.down) Input.drags.push({ x: e.clientX, y: e.clientY }); });
+window.addEventListener('pointerup', () => { Input.down = false; });
+window.addEventListener('pointercancel', () => { Input.down = false; });
+
+// Зоны кнопок «с зарядом»: там не рисуем искорки (их анимация мешала бы камере видеть руку)
+const Zones = {
+  list: [],
+  circle(x, y, r) { this.list.push([0, x, y, r]); },
+  rect(x, y, w, h) { this.list.push([1, x, y, w, h]); },
+  has(px, py) { return this.list.some(z => z[0] ? (px >= z[1] && px <= z[1] + z[3] && py >= z[2] && py <= z[2] + z[4]) : ((px - z[1]) ** 2 + (py - z[2]) ** 2 <= z[3] * z[3])); }
+};
+// «Кнопка с зарядом»: чтобы случайно не нажималась, нужно задержать руку/помахать пару мгновений
+class Hot {
+  constructor(need = 3) { this.need = need; this.charge = 0; }
+  step(dt, tapped, seen) {
+    if (tapped) { this.charge = 0; return true; }
+    if (seen) this.charge += 1 / this.need;
+    this.charge = Math.max(0, this.charge - dt * 0.75);
+    if (this.charge >= 0.999) { this.charge = 0; return true; }
+    return false;
+  }
+}
+
+/* =====================================================================
+   Частицы и эффекты
+   ===================================================================== */
+const FX = {
+  list: [],
+  add(p) { if (this.list.length < 700) { p.t = 0; this.list.push(p); } },
+  burst(x, y, color, n = 22, sp = 380, size = 9) {
+    for (let i = 0; i < n; i++) { const a = rand(0, TAU), s = rand(0.35, 1) * sp; this.add({ k: 'dot', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, g: 500, drag: 1.8, life: rand(0.45, 0.9), size: rand(0.6, 1.3) * size, color }); }
+    this.add({ k: 'ring', x, y, life: 0.35, size: size * 3, grow: sp * 0.9, color: '#fff' });
+  },
+  stars(x, y, n = 10, sp = 300, size = 14) {
+    for (let i = 0; i < n; i++) { const a = rand(0, TAU), s = rand(0.3, 1) * sp; this.add({ k: 'star', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, g: 250, drag: 1.5, life: rand(0.6, 1.1), size: rand(0.6, 1.2) * size, color: pick(RAINBOW), rot: rand(0, TAU), vr: rand(-6, 6) }); }
+  },
+  floatEmoji(x, y, e, size = 50, life = 1.4) { this.add({ k: 'emoji', x, y, vx: rand(-30, 30), vy: -rand(90, 160), g: 0, drag: 0.3, life, size, e, rot: rand(-0.3, 0.3), vr: rand(-1, 1) }); },
+  floatText(x, y, s, color = '#fff', size = 60) { this.add({ k: 'text', x, y, vx: 0, vy: -110, g: 0, drag: 0.6, life: 1.1, size, s, color }); },
+  confetti(n = 160) {
+    for (let i = 0; i < n; i++) this.add({ k: 'conf', x: rand(0, W), y: rand(-H * 0.3, -10), vx: rand(-60, 60), vy: rand(120, 320), g: 160, drag: 0.4, life: rand(2.2, 3.6), size: rand(8, 16), color: pick(RAINBOW), rot: rand(0, TAU), vr: rand(-8, 8) });
+  },
+  update(dt) {
+    const L = this.list;
+    for (let i = L.length - 1; i >= 0; i--) {
+      const p = L[i]; p.t += dt; if (p.t >= p.life) { L.splice(i, 1); continue; }
+      if (p.vx !== undefined) {
+        const dr = Math.exp(-(p.drag || 0) * dt); p.vx *= dr; p.vy = p.vy * dr + (p.g || 0) * dt;
+        p.x += p.vx * dt; p.y += p.vy * dt;
+      }
+      if (p.vr) p.rot += p.vr * dt;
+    }
+  },
+  draw(c) {
+    for (const p of this.list) {
+      const k = 1 - p.t / p.life;
+      c.globalAlpha = Math.min(1, k * 1.6);
+      switch (p.k) {
+        case 'dot': c.fillStyle = p.color; c.beginPath(); c.arc(p.x, p.y, p.size * (0.4 + 0.6 * k), 0, TAU); c.fill(); break;
+        case 'ring': c.globalAlpha = k * 0.8; c.strokeStyle = p.color; c.lineWidth = 4 * k + 1; c.beginPath(); c.arc(p.x, p.y, p.size + p.grow * (p.t / p.life), 0, TAU); c.stroke(); break;
+        case 'star': c.fillStyle = p.color; starPath(c, p.x, p.y, p.size, p.rot); c.fill(); break;
+        case 'emoji': emoji(c, p.e, p.x, p.y, p.size * (0.7 + 0.3 * Math.min(1, p.t * 5)), p.rot); break;
+        case 'text': text(c, p.s, p.x, p.y, p.size, p.color); break;
+        case 'conf': c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.fillStyle = p.color; c.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2); c.restore(); break;
+      }
+    }
+    c.globalAlpha = 1;
+  }
+};
+function celebrate(phrase) { FX.confetti(); Sound.fanfare(); if (phrase) Voice.say(phrase); }
+
+/* ---------- Кнопка «домой» (в каждой игре, левый верхний угол) ---------- */
+const Home = {
+  hot: new Hot(4), x: 0, y: 0, r: 0,
+  layout() { this.r = Math.min(W, H) * 0.055; this.x = this.r * 1.75; this.y = this.r * 1.75; },
+  update(dt) {
+    this.layout(); Zones.circle(this.x, this.y, this.r * 2.2);
+    if (this.hot.step(dt, Input.tapCircle(this.x, this.y, this.r * 1.2), Vision.touchCircle(this.x, this.y, this.r * 1.15))) { Sound.click(); go('menu'); return true; }
+    return false;
+  },
+  draw(c) {
+    this.layout();
+    c.fillStyle = 'rgba(255,255,255,.88)'; c.beginPath(); c.arc(this.x, this.y, this.r, 0, TAU); c.fill();
+    emoji(c, '🏠', this.x, this.y, this.r * 1.15);
+    // кольцо «заряда» рисуем подальше от зоны касания, иначе его же анимация мешала бы видеть руку
+    if (this.hot.charge > 0.02) { c.strokeStyle = '#ffd34d'; c.lineWidth = this.r * 0.14; c.beginPath(); c.arc(this.x, this.y, this.r * 1.55, -Math.PI / 2, -Math.PI / 2 + TAU * this.hot.charge); c.stroke(); }
+  }
+};
+function scoreBadge(c, n, icon = '⭐') {
+  const s = Math.min(W, H) * 0.075, x = W - s * 0.6, y = s * 1.1;
+  text(c, String(n), x - s * 1.05, y, s * 1.05, '#fff', 'right', 'rgba(0,0,0,.45)');
+  emoji(c, icon, x - s * 0.35, y, s * 0.95);
+}
+
+/* =====================================================================
+   Данные для карточек
+   ===================================================================== */
+const CATS = [
+  { id: 'animals', name: 'Животные', type: 'emoji', bg: ['#fff3c4', '#ffe08a'], items: [
+    ['🐶', 'Собака', 'Гав-гав!'], ['🐱', 'Кошка', 'Мяу!'], ['🐮', 'Корова', 'Му-у!'], ['🐷', 'Свинка', 'Хрю-хрю!'],
+    ['🐴', 'Лошадка', 'И-го-го!'], ['🐑', 'Овечка', 'Бе-е-е!'], ['🐔', 'Курочка', 'Ко-ко-ко!'], ['🦆', 'Уточка', 'Кря-кря!'],
+    ['🐸', 'Лягушка', 'Ква-ква!'], ['🦁', 'Лев', 'Р-р-р!'], ['🐻', 'Медведь', 'Ры-ы-ы!'], ['🦉', 'Сова', 'Ух-ух!']] },
+  { id: 'transport', name: 'Транспорт', type: 'emoji', bg: ['#d6f1ff', '#9fd8ff'], items: [
+    ['🚗', 'Машина', 'Би-би!'], ['🚌', 'Автобус', 'Поехали!'], ['🚒', 'Пожарная машина', 'Иу-иу!'], ['🚑', 'Скорая помощь', 'Иу-иу!'],
+    ['🚓', 'Полиция', 'Уи-уи!'], ['🚂', 'Паровоз', 'Чух-чух! Ту-ту!'], ['✈️', 'Самолёт', 'У-у-у!'], ['🚁', 'Вертолёт', 'Тр-р-р!'],
+    ['🚀', 'Ракета', 'Три, два, один, пуск!'], ['🚢', 'Корабль', 'Ту-у-у!'], ['🚲', 'Велосипед', 'Дзынь-дзынь!'], ['🚜', 'Трактор', 'Тр-тр-тр!']] },
+  { id: 'food', name: 'Фрукты и овощи', type: 'emoji', bg: ['#e2ffd6', '#b4f29b'], items: [
+    ['🍎', 'Яблоко'], ['🍌', 'Банан'], ['🍊', 'Апельсин'], ['🍇', 'Виноград'], ['🍓', 'Клубника'], ['🍉', 'Арбуз'],
+    ['🍐', 'Груша'], ['🍒', 'Вишня'], ['🥕', 'Морковка'], ['🍅', 'Помидор'], ['🥒', 'Огурец'], ['🌽', 'Кукуруза']] },
+  { id: 'colors', name: 'Цвета', type: 'color', items: [
+    ['#ff3b30', 'Красный'], ['#ff9500', 'Оранжевый'], ['#ffd60a', 'Жёлтый'], ['#34c759', 'Зелёный'], ['#64d2ff', 'Голубой'], ['#0a5cff', 'Синий'],
+    ['#9b51e0', 'Фиолетовый'], ['#ff4fa3', 'Розовый'], ['#8b5a2b', 'Коричневый'], ['#ffffff', 'Белый'], ['#9a9a9a', 'Серый'], ['#1a1a1a', 'Чёрный']] },
+  { id: 'shapes', name: 'Фигуры', type: 'shape', items: [
+    ['circle', 'Круг', '#ff4d4d'], ['square', 'Квадрат', '#3f8cff'], ['triangle', 'Треугольник', '#2fbf5a'], ['star', 'Звезда', '#ffc61a'],
+    ['heart', 'Сердце', '#ff4fa3'], ['oval', 'Овал', '#ff8a1a'], ['rhombus', 'Ромб', '#9b51e0'], ['rect', 'Прямоугольник', '#19b8c9']] },
+  { id: 'numbers', name: 'Цифры', type: 'number', items: [
+    [1, 'Один'], [2, 'Два'], [3, 'Три'], [4, 'Четыре'], [5, 'Пять'], [6, 'Шесть'], [7, 'Семь'], [8, 'Восемь'], [9, 'Девять'], [10, 'Десять']] },
+  { id: 'letters', name: 'Буквы', type: 'letter', items: [
+    ['А', 'Арбуз', '🍉'], ['Б', 'Банан', '🍌'], ['В', 'Виноград', '🍇'], ['Г', 'Гриб', '🍄'], ['Д', 'Дом', '🏠'], ['Е', 'Ель', '🌲'],
+    ['Ё', 'Ёжик', '🦔'], ['Ж', 'Жук', '🐞'], ['З', 'Заяц', '🐰'], ['И', 'Индюк', '🦃'], ['Й', 'Йогурт', '🥛'], ['К', 'Кошка', '🐱'],
+    ['Л', 'Лев', '🦁'], ['М', 'Мяч', '⚽'], ['Н', 'Носорог', '🦏'], ['О', 'Облако', '☁️'], ['П', 'Пингвин', '🐧'], ['Р', 'Рыба', '🐟'],
+    ['С', 'Солнце', '☀️'], ['Т', 'Тигр', '🐯'], ['У', 'Утка', '🦆'], ['Ф', 'Фламинго', '🦩'], ['Х', 'Хлеб', '🍞'], ['Ц', 'Цветок', '🌸'],
+    ['Ч', 'Часы', '⏰'], ['Ш', 'Шарик', '🎈'], ['Щ', 'Щенок', '🐶'], ['Ъ', 'Твёрдый знак', ''], ['Ы', 'Сыр', '🧀'], ['Ь', 'Мягкий знак', ''],
+    ['Э', 'Эскимо', '🍦'], ['Ю', 'Юла', '🪀'], ['Я', 'Яблоко', '🍎']] }
+];
+const catById = id => CATS.find(c => c.id === id);
+function itemName(cat, it) { return it[1]; }
+function itemSpeech(cat, it) {
+  if (cat.type === 'emoji') return it[2] ? `${it[1]}! ${it[2]}` : `${it[1]}!`;
+  if (cat.type === 'letter') return it[2] ? `${it[0]}. ${it[1]}!` : it[1];
+  return it[1] + '!';
+}
+function drawShape(c, kind, x, y, s, color) {
+  c.fillStyle = color; c.beginPath();
+  switch (kind) {
+    case 'circle': c.arc(x, y, s, 0, TAU); break;
+    case 'square': c.rect(x - s * 0.9, y - s * 0.9, s * 1.8, s * 1.8); break;
+    case 'triangle': c.moveTo(x, y - s); c.lineTo(x + s * 1.05, y + s * 0.8); c.lineTo(x - s * 1.05, y + s * 0.8); c.closePath(); break;
+    case 'star': starPath(c, x, y + s * 0.08, s * 1.1, 0, 5, 0.45); break;
+    case 'heart': heartPath(c, x, y + s * 0.2, s * 1.25); break;
+    case 'oval': c.ellipse(x, y, s * 1.2, s * 0.75, 0, 0, TAU); break;
+    case 'rhombus': c.moveTo(x, y - s * 1.1); c.lineTo(x + s * 0.85, y); c.lineTo(x, y + s * 1.1); c.lineTo(x - s * 0.85, y); c.closePath(); break;
+    case 'rect': c.rect(x - s * 1.3, y - s * 0.7, s * 2.6, s * 1.4); break;
+  }
+  c.fill(); c.lineWidth = Math.max(2, s * 0.06); c.strokeStyle = 'rgba(0,0,0,.25)'; c.stroke();
+}
+// Рисует одну карточку. o.label — показывать подпись
+function drawCard(c, cat, it, x, y, w, h, o = {}) {
+  const s = o.scale || 1, cx = x + w / 2, cy = y + h / 2, r = Math.min(w, h) * 0.12;
+  c.save(); c.translate(cx + (o.dx || 0), cy); c.scale(s, s); c.translate(-cx, -cy);
+  c.fillStyle = 'rgba(0,0,0,.22)'; rrect(c, x + 6, y + 10, w, h, r); c.fill();
+  let fill = '#ffffff';
+  if (cat.type === 'color') fill = it[0];
+  else if (cat.bg) { const g = c.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, cat.bg[0]); g.addColorStop(1, cat.bg[1]); fill = g; }
+  else fill = '#fff8ec';
+  c.fillStyle = fill; rrect(c, x, y, w, h, r); c.fill();
+  c.lineWidth = Math.max(3, Math.min(w, h) * 0.025); c.strokeStyle = o.glow ? '#ffe14d' : 'rgba(255,255,255,.9)'; c.stroke();
+  const labelH = o.label ? h * 0.2 : 0, ah = h - labelH, m = Math.min(w, ah);
+  const ay = y + ah / 2 + (o.label ? h * 0.03 : 0);
+  switch (cat.type) {
+    case 'emoji': emoji(c, it[0], cx, ay, m * 0.66); break;
+    case 'shape': drawShape(c, it[0], cx, ay, m * 0.3, it[2]); break;
+    case 'color': if (it[0] === '#1a1a1a') { c.strokeStyle = '#fff'; c.lineWidth = 4; rrect(c, x + 8, y + 8, w - 16, h - 16, r * 0.8); c.stroke(); } break;
+    case 'number': {
+      text(c, String(it[0]), cx, y + ah * 0.4, m * 0.48, '#3a3fd9', 'center', 'rgba(255,255,255,.8)');
+      const n = it[0], per = n > 5 ? 5 : n, rows = Math.ceil(n / 5), dr = Math.min(w / (per * 2.8), ah * 0.07);
+      for (let k = 0; k < n; k++) { const row = Math.floor(k / 5), col = k % 5, cnt = row < rows - 1 ? 5 : n - row * 5;
+        c.fillStyle = RAINBOW[k % RAINBOW.length]; c.beginPath(); c.arc(cx + (col - (cnt - 1) / 2) * dr * 2.6, y + ah * 0.78 + row * dr * 2.5 - (rows - 1) * dr * 1.25, dr, 0, TAU); c.fill(); }
+      break;
+    }
+    case 'letter':
+      if (it[2]) { text(c, it[0], x + w * 0.34, ay - ah * 0.06, m * 0.55, '#e8344e', 'center', 'rgba(255,255,255,.85)'); emoji(c, it[2], x + w * 0.72, ay + ah * 0.12, m * 0.4); }
+      else text(c, it[0], cx, ay, m * 0.6, '#e8344e', 'center', 'rgba(255,255,255,.85)');
+      break;
+  }
+  if (o.label) {
+    const name = itemName(cat, it), dark = cat.type === 'color' && ['#ffffff', '#ffd60a', '#64d2ff'].includes(it[0]);
+    let fs = Math.min(h * 0.12, w * 0.14); c.font = `800 ${fs}px ${FONT}`;
+    while (c.measureText(name).width > w * 0.9 && fs > 10) { fs -= 2; c.font = `800 ${fs}px ${FONT}`; }
+    text(c, name, cx, y + h - labelH * 0.55, fs, dark ? '#222' : (cat.type === 'color' ? '#fff' : '#2b2b4a'), 'center', null, 800);
+  }
+  c.restore();
+}
+
+/* =====================================================================
+   Сцены
+   ===================================================================== */
+const Scenes = {};
+let scene = null, sceneName = '';
+function go(name) {
+  if (scene && scene.exit) scene.exit();
+  scene = Scenes[name]; sceneName = name; FX.list.length = 0;
+  if (scene.enter) scene.enter();
+}
+const GAMES = [
+  { id: 'balloons', e: '🎈', name: 'Шарики', c: ['#ff8a8a', '#ff3d6e'] },
+  { id: 'cards', e: '🐮', name: 'Карточки', c: ['#ffd56b', '#ff9a2e'] },
+  { id: 'quiz', e: '🔎', name: 'Найди!', c: ['#73e3ff', '#2b8fff'] },
+  { id: 'piano', e: '🎹', name: 'Пианино', c: ['#cfa8ff', '#8a5cff'] },
+  { id: 'moles', e: '🐹', name: 'Поймай!', c: ['#8ff093', '#25b856'] },
+  { id: 'magic', e: '✨', name: 'Волшебство', c: ['#ffa3e4', '#e04acd'] }
+];
+
+/* ---------- Меню ---------- */
+Scenes.menu = {
+  enter() { this.hots = GAMES.map(() => new Hot(3)); if (started) Voice.say('Во что поиграем?'); },
+  layout() {
+    const top = H * 0.2, bottom = H * 0.95, left = W * 0.05, right = W * 0.95, gap = Math.min(W, H) * 0.04;
+    const tw = (right - left - gap * 2) / 3, th = (bottom - top - gap) / 2;
+    return GAMES.map((g, i) => ({ x: left + (i % 3) * (tw + gap), y: top + Math.floor(i / 3) * (th + gap), w: tw, h: th }));
+  },
+  update(dt) {
+    const L = this.layout();
+    for (let i = 0; i < GAMES.length; i++) {
+      const r = L[i]; Zones.rect(r.x - 20, r.y - 20, r.w + 40, r.h + 40);
+      if (this.hots[i].step(dt, Input.tapRect(r.x, r.y, r.w, r.h), Vision.touchRect(r.x + r.w * 0.08, r.y + r.h * 0.08, r.w * 0.84, r.h * 0.84))) {
+        Sound.success(); Voice.say(GAMES[i].name); go(GAMES[i].id); return;
+      }
+    }
+  },
+  draw(c) {
+    bg('menu', g => {
+      vgrad(g, '#2a3a9e', '#4a2c8f');
+      for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(255,255,255,${rand(0.04, 0.1)})`; g.beginPath(); g.arc(rand(0, W), rand(0, H), rand(10, Math.min(W, H) * 0.08), 0, TAU); g.fill(); }
+    });
+    text(c, 'Во что поиграем?', W / 2, H * 0.1, Math.min(W * 0.06, H * 0.09), '#fff', 'center', 'rgba(0,0,0,.35)');
+    const L = this.layout();
+    GAMES.forEach((g, i) => {
+      const r = L[i], rad = Math.min(r.w, r.h) * 0.14;
+      c.fillStyle = 'rgba(0,0,0,.25)'; rrect(c, r.x + 6, r.y + 10, r.w, r.h, rad); c.fill();
+      const gr = c.createLinearGradient(0, r.y, 0, r.y + r.h); gr.addColorStop(0, g.c[0]); gr.addColorStop(1, g.c[1]);
+      c.fillStyle = gr; rrect(c, r.x, r.y, r.w, r.h, rad); c.fill();
+      emoji(c, g.e, r.x + r.w / 2, r.y + r.h * 0.42, Math.min(r.w, r.h) * 0.52);
+      text(c, g.name, r.x + r.w / 2, r.y + r.h * 0.85, Math.min(r.h * 0.14, r.w * 0.13), '#fff', 'center', 'rgba(0,0,0,.3)');
+      const ch = this.hots[i].charge;
+      if (ch > 0.02) { c.strokeStyle = `rgba(255,236,120,${0.4 + ch * 0.6})`; c.lineWidth = 6 + ch * 8; rrect(c, r.x - 5, r.y - 5, r.w + 10, r.h + 10, rad + 4); c.stroke(); }
+    });
+  }
+};
+
+/* ---------- Калибровочная картинка (видна на стене во время настройки) ---------- */
+const CORNER_COLORS = ['#ff3b30', '#34c759', '#3f8cff', '#ffd60a'];
+Scenes.calib = {
+  update() {},
+  draw(c) {
+    c.fillStyle = '#4a5486'; c.fillRect(0, 0, W, H);
+    const b = Math.min(W, H) * 0.02;
+    c.strokeStyle = '#fff'; c.lineWidth = b; c.strokeRect(b / 2, b / 2, W - b, H - b);
+    const r = Math.min(W, H) * 0.07, P = [[r * 1.2, r * 1.2], [W - r * 1.2, r * 1.2], [W - r * 1.2, H - r * 1.2], [r * 1.2, H - r * 1.2]];
+    P.forEach(([x, y], i) => { c.fillStyle = CORNER_COLORS[i]; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill(); text(c, String(i + 1), x, y, r * 1.1, '#fff', 'center', 'rgba(0,0,0,.4)'); });
+  }
+};
+
+/* ---------- 🎈 Шарики ---------- */
+Scenes.balloons = {
+  enter() { this.list = []; this.score = 0; this.spawnT = 0.3; },
+  spawn() {
+    const r = Math.min(W, H) * rand(0.075, 0.11), gold = Math.random() < 0.08;
+    const x = rand(r * 1.3, W - r * 1.3);
+    if (x < Home.r * 3 && Math.random() < 0.7) return;
+    this.list.push({ x, y: H + r * 1.4, r, vy: -H * rand(0.055, 0.1), color: gold ? '#ffd23f' : pick(RAINBOW), gold, ph: rand(0, TAU) });
+  },
+  update(dt, now) {
+    if (Home.update(dt)) return;
+    this.spawnT -= dt;
+    if (this.spawnT <= 0 && this.list.length < 7) { this.spawn(); this.spawnT = rand(0.8, 1.5); }
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const b = this.list[i];
+      b.y += b.vy * dt; b.x += Math.sin(now / 1000 * 1.3 + b.ph) * b.r * 0.35 * dt;
+      if (b.y < -b.r * 3) { this.list.splice(i, 1); continue; }
+      // для камеры круг чуть больше: бока шарика неподвижны и руку там видно лучше всего
+      if (b.y < H - b.r * 0.6 && (Input.tapCircle(b.x, b.y, b.r * 1.1) || Vision.touchCircle(b.x, b.y, b.r * 1.3))) {
+        this.list.splice(i, 1); this.score++;
+        Sound.pop(1.4 - (b.r / Math.min(W, H) - 0.075) * 6);
+        FX.burst(b.x, b.y, b.color, 26, b.r * 4, b.r * 0.13);
+        if (b.gold) { FX.stars(b.x, b.y, 18, b.r * 5, b.r * 0.25); Sound.success(); }
+        if (this.score % 10 === 0) celebrate(`Ура! ${this.score} шариков!`);
+      }
+    }
+  },
+  draw(c, now) {
+    bg('sky', g => {
+      vgrad(g, '#3fa9f5', '#bfe8ff');
+      const cl = (x, y, s) => { g.fillStyle = 'rgba(255,255,255,.85)'; [[0, 0, 1], [0.8, 0.15, 0.75], [-0.8, 0.18, 0.7], [0.35, -0.35, 0.7], [-0.35, -0.3, 0.65]].forEach(([dx, dy, k]) => { g.beginPath(); g.arc(x + dx * s, y + dy * s, s * k * 0.75, 0, TAU); g.fill(); }); };
+      cl(W * 0.18, H * 0.22, H * 0.08); cl(W * 0.72, H * 0.14, H * 0.1); cl(W * 0.5, H * 0.5, H * 0.07); cl(W * 0.9, H * 0.55, H * 0.06);
+      g.fillStyle = '#56c26a'; g.beginPath(); g.ellipse(W * 0.25, H * 1.08, W * 0.45, H * 0.16, 0, 0, TAU); g.fill();
+      g.fillStyle = '#48b25c'; g.beginPath(); g.ellipse(W * 0.8, H * 1.1, W * 0.5, H * 0.18, 0, 0, TAU); g.fill();
+    });
+    for (const b of this.list) drawBalloon(c, b, now);
+    Home.draw(c); scoreBadge(c, this.score, '🎈');
+  }
+};
+function drawBalloon(c, b, now) {
+  const { x, y, r } = b, ry = r * 1.18;
+  c.strokeStyle = 'rgba(255,255,255,.75)'; c.lineWidth = Math.max(1.5, r * 0.03);
+  c.beginPath(); c.moveTo(x, y + ry); const sw = Math.sin(now / 400 + b.ph) * r * 0.25;
+  c.bezierCurveTo(x + sw, y + ry + r * 0.6, x - sw, y + ry + r * 1.1, x + sw * 0.5, y + ry + r * 1.7); c.stroke();
+  c.fillStyle = mix(b.color, 'b', 0.2); c.beginPath(); c.moveTo(x, y + ry - 2); c.lineTo(x - r * 0.12, y + ry + r * 0.14); c.lineTo(x + r * 0.12, y + ry + r * 0.14); c.closePath(); c.fill();
+  const g = c.createRadialGradient(x - r * 0.35, y - ry * 0.4, r * 0.1, x, y, r * 1.3);
+  g.addColorStop(0, mix(b.color, 'w', 0.55)); g.addColorStop(0.4, b.color); g.addColorStop(1, mix(b.color, 'b', 0.3));
+  c.fillStyle = g; c.beginPath(); c.ellipse(x, y, r, ry, 0, 0, TAU); c.fill();
+  c.fillStyle = 'rgba(255,255,255,.55)'; c.beginPath(); c.ellipse(x - r * 0.38, y - ry * 0.45, r * 0.16, r * 0.28, -0.5, 0, TAU); c.fill();
+  if (b.gold) emoji(c, '⭐', x, y, r * 0.9);
+}
+
+/* ---------- 🐮 Карточки (с переключением ◀ ▶) ---------- */
+Scenes.cards = {
+  pi: 0,
+  enter() {
+    this.pages = [];
+    CATS.forEach(cat => { const pages = Math.ceil(cat.items.length / 6); for (let p = 0; p < pages; p++) this.pages.push({ cat, items: cat.items.slice(p * 6, p * 6 + 6), p, pages }); });
+    this.pi = clamp(this.pi, 0, this.pages.length - 1);
+    this.prev = new Hot(2); this.next = new Hot(2); this.lock = 0;
+    this.setPage(this.pi, true);
+  },
+  setPage(i, announce) {
+    const old = this.pages[this.pi] && this.pages[this.pi].cat;
+    this.pi = (i + this.pages.length) % this.pages.length;
+    const pg = this.pages[this.pi];
+    this.anim = pg.items.map(() => 0); this.cool = pg.items.map(() => 0);
+    if (announce || old !== pg.cat) Voice.say(pg.cat.name, !announce);
+  },
+  layout() {
+    const side = W * 0.11, top = H * 0.16, bottom = H * 0.97, gap = Math.min(W, H) * 0.035;
+    const n = this.pages[this.pi].items.length, cols = 3, rows = 2;
+    const cw = (W - side * 2 - gap * (cols - 1)) / cols, ch = (bottom - top - gap * (rows - 1)) / rows;
+    const cards = [];
+    for (let k = 0; k < n; k++) cards.push({ x: side + (k % cols) * (cw + gap), y: top + Math.floor(k / cols) * (ch + gap), w: cw, h: ch });
+    const ar = Math.min(side * 0.42, H * 0.12);
+    return { cards, ar, left: { x: side / 2, y: H * 0.56 }, right: { x: W - side / 2, y: H * 0.56 } };
+  },
+  update(dt) {
+    if (Home.update(dt)) return;
+    const L = this.layout(), pg = this.pages[this.pi];
+    Zones.circle(L.left.x, L.left.y, L.ar * 1.8); Zones.circle(L.right.x, L.right.y, L.ar * 1.8);
+    this.lock = Math.max(0, this.lock - dt);
+    if (this.lock <= 0) {
+      if (this.prev.step(dt, Input.tapCircle(L.left.x, L.left.y, L.ar * 1.3), Vision.touchCircle(L.left.x, L.left.y, L.ar * 1.1))) { Sound.whoosh(); this.setPage(this.pi - 1); this.lock = 0.9; return; }
+      if (this.next.step(dt, Input.tapCircle(L.right.x, L.right.y, L.ar * 1.3), Vision.touchCircle(L.right.x, L.right.y, L.ar * 1.1))) { Sound.whoosh(); this.setPage(this.pi + 1); this.lock = 0.9; return; }
+    }
+    L.cards.forEach((r, k) => {
+      this.anim[k] = Math.max(0, this.anim[k] - dt); this.cool[k] = Math.max(0, this.cool[k] - dt);
+      if (this.cool[k] <= 0 && this.lock <= 0 && Input.rect(r.x, r.y, r.w, r.h)) {
+        this.anim[k] = 0.6; this.cool[k] = 1.4;
+        Sound.ding(523 * Math.pow(2, k / 6)); Voice.say(itemSpeech(pg.cat, pg.items[k]));
+        FX.stars(r.x + r.w / 2, r.y + r.h / 2, 12, Math.min(r.w, r.h) * 1.6, Math.min(r.w, r.h) * 0.07);
+      }
+    });
+  },
+  draw(c) {
+    const pg = this.pages[this.pi];
+    bg('cards', g => { vgrad(g, '#3550c8', '#6b3fb8'); for (let i = 0; i < 18; i++) { g.fillStyle = `rgba(255,255,255,${rand(0.04, 0.09)})`; starPath(g, rand(0, W), rand(0, H), rand(8, 28), rand(0, 1)); g.fill(); } });
+    const title = pg.pages > 1 ? `${pg.cat.name}  ${pg.p + 1}/${pg.pages}` : pg.cat.name;
+    text(c, title, W / 2, H * 0.08, Math.min(W * 0.05, H * 0.075));
+    const L = this.layout();
+    L.cards.forEach((r, k) => {
+      const a = this.anim[k], s = a > 0 ? 1 + Math.sin((0.6 - a) / 0.6 * Math.PI) * 0.1 : 1;
+      drawCard(c, pg.cat, pg.items[k], r.x, r.y, r.w, r.h, { label: true, scale: s, glow: a > 0 });
+    });
+    [[L.left, -1, this.prev], [L.right, 1, this.next]].forEach(([p, dir, hot]) => {
+      c.fillStyle = 'rgba(255,255,255,.92)'; c.beginPath(); c.arc(p.x, p.y, L.ar, 0, TAU); c.fill();
+      c.fillStyle = '#5b48d6'; c.beginPath(); c.moveTo(p.x + dir * L.ar * 0.5, p.y); c.lineTo(p.x - dir * L.ar * 0.3, p.y - L.ar * 0.5); c.lineTo(p.x - dir * L.ar * 0.3, p.y + L.ar * 0.5); c.closePath(); c.fill();
+      if (hot.charge > 0.02) { c.strokeStyle = '#ffd34d'; c.lineWidth = L.ar * 0.12; c.beginPath(); c.arc(p.x, p.y, L.ar * 1.5, -Math.PI / 2, -Math.PI / 2 + TAU * hot.charge); c.stroke(); }
+    });
+    Home.draw(c);
+  }
+};
+
+/* ---------- 🔎 Найди! (викторина) ---------- */
+Scenes.quiz = {
+  enter() { this.stars = 0; this.first = true; this.round(); },
+  round() {
+    const cat = catById(pick(['animals', 'transport', 'food', 'colors', 'shapes', 'numbers']));
+    this.cat = cat; this.opts = shuffle(cat.items.slice()).slice(0, 4); this.ans = Math.floor(Math.random() * 4);
+    this.state = 'ask'; this.t = 0; this.lockT = 0.9; this.shake = [0, 0, 0, 0]; this.repeatT = 0; this.rep = new Hot(3);
+    this.ask();
+  },
+  question() {
+    const n = this.opts[this.ans][1].toLowerCase();
+    if (this.cat.type === 'color') return `Где ${n} цвет?`;
+    if (this.cat.type === 'number') return `Где цифра ${n}?`;
+    return `Где ${n}?`;
+  },
+  ask() { Voice.say(this.question(), !this.first); this.first = false; this.repeatT = 0; },
+  layout() {
+    const top = H * 0.24, bottom = H * 0.95, gap = Math.min(W, H) * 0.035, side = W * 0.04;
+    const cw = (W - side * 2 - gap * 3) / 4, ch = Math.min(bottom - top, cw * 1.45), y = top + (bottom - top - ch) / 2;
+    return this.opts.map((o, k) => ({ x: side + k * (cw + gap), y, w: cw, h: ch }));
+  },
+  update(dt) {
+    if (Home.update(dt)) return;
+    this.t += dt; this.lockT = Math.max(0, this.lockT - dt); this.repeatT += dt;
+    this.shake = this.shake.map(v => Math.max(0, v - dt));
+    const rx = W - Math.min(W, H) * 0.09, ry = H * 0.11, rr = Math.min(W, H) * 0.06;
+    Zones.circle(rx, ry, rr * 1.8);
+    if (this.state === 'ask') {
+      if (this.rep.step(dt, Input.tapCircle(rx, ry, rr * 1.2), Vision.touchCircle(rx, ry, rr * 1.1))) this.ask();
+      if (this.repeatT > 12) this.ask();
+      if (this.lockT > 0) return;
+      const L = this.layout();
+      for (let k = 0; k < 4; k++) {
+        const r = L[k];
+        if (!Input.rect(r.x, r.y, r.w, r.h)) continue;
+        if (k === this.ans) {
+          this.state = 'right'; this.t = 0; this.stars++;
+          Sound.success(); FX.stars(r.x + r.w / 2, r.y + r.h / 2, 30, Math.min(r.w, r.h) * 2.5, Math.min(r.w, r.h) * 0.09);
+          if (this.stars % 5 === 0) celebrate(`Молодец! Это ${this.opts[k][1].toLowerCase()}! Уже ${this.stars} звёздочек!`);
+          else Voice.say(`Молодец! Это ${this.opts[k][1].toLowerCase()}!`);
+        } else {
+          this.shake[k] = 0.6; this.lockT = 1.4; Sound.wrong();
+          Voice.say(`Это ${this.opts[k][1].toLowerCase()}. Попробуй ещё!`);
+        }
+        break;
+      }
+    } else if (this.state === 'right' && this.t > 2.6) this.round();
+  },
+  draw(c, now) {
+    bg('quiz', g => { vgrad(g, '#1f8ad6', '#2bb3a6'); for (let i = 0; i < 20; i++) { g.fillStyle = `rgba(255,255,255,${rand(0.04, 0.1)})`; g.beginPath(); g.arc(rand(0, W), rand(0, H), rand(6, 40), 0, TAU); g.fill(); } });
+    text(c, this.question(), W / 2, H * 0.11, Math.min(W * 0.055, H * 0.085));
+    const rx = W - Math.min(W, H) * 0.09, ry = H * 0.11, rr = Math.min(W, H) * 0.06;
+    c.fillStyle = 'rgba(255,255,255,.9)'; c.beginPath(); c.arc(rx, ry, rr, 0, TAU); c.fill(); emoji(c, '🔊', rx, ry, rr * 1.1);
+    if (this.rep.charge > 0.02) { c.strokeStyle = '#ffd34d'; c.lineWidth = rr * 0.12; c.beginPath(); c.arc(rx, ry, rr * 1.5, -Math.PI / 2, -Math.PI / 2 + TAU * this.rep.charge); c.stroke(); }
+    const L = this.layout();
+    L.forEach((r, k) => {
+      const right = this.state === 'right' && k === this.ans, dim = this.state === 'right' && !right;
+      const dx = this.shake[k] > 0 ? Math.sin(this.shake[k] * 40) * r.w * 0.05 : 0;
+      c.globalAlpha = dim ? 0.35 : 1;
+      drawCard(c, this.cat, this.opts[k], r.x, r.y, r.w, r.h, { dx, scale: right ? 1 + Math.min(1, this.t * 4) * 0.08 : 1, glow: right });
+      c.globalAlpha = 1;
+    });
+    // звёздочки-награды
+    const s = Math.min(W, H) * 0.045, n = Math.min(this.stars, 12);
+    for (let i = 0; i < n; i++) emoji(c, '⭐', Home.r * 2.9 + s * 0.6 + i * s * 0.95, Home.y, s);
+    if (this.stars > 12) text(c, '+' + (this.stars - 12), Home.r * 2.9 + s * 0.6 + 12 * s * 0.95 + s * 0.4, Home.y, s * 0.8, '#fff', 'left');
+    Home.draw(c);
+  }
+};
+
+/* ---------- 🎹 Пианино ---------- */
+const NOTES = [[261.63, 'до'], [293.66, 'ре'], [329.63, 'ми'], [349.23, 'фа'], [392.0, 'соль'], [440.0, 'ля'], [493.88, 'си'], [523.25, 'до']];
+const KEY_EMOJI = ['🐱', '🐶', '🐸', '🐥', '🐷', '🐮', '🦁', '🐘'];
+Scenes.piano = {
+  enter() { this.lit = NOTES.map(() => 0); this.cool = NOTES.map(() => 0); },
+  layout() {
+    const top = H * 0.17, bottom = H * 0.97, side = W * 0.025, gap = W * 0.012;
+    const kw = (W - side * 2 - gap * (NOTES.length - 1)) / NOTES.length;
+    return NOTES.map((n, i) => ({ x: side + i * (kw + gap), y: top, w: kw, h: bottom - top }));
+  },
+  update(dt) {
+    if (Home.update(dt)) return;
+    this.layout().forEach((r, i) => {
+      this.lit[i] = Math.max(0, this.lit[i] - dt); this.cool[i] = Math.max(0, this.cool[i] - dt);
+      if (this.cool[i] <= 0 && Input.rect(r.x, r.y, r.w, r.h)) {
+        this.lit[i] = 0.45; this.cool[i] = 0.28; Sound.note(NOTES[i][0]);
+        FX.floatEmoji(r.x + r.w / 2, r.y + r.h * 0.12, pick(['🎵', '🎶']), r.w * 0.45);
+      }
+    });
+  },
+  draw(c) {
+    bg('piano', g => { vgrad(g, '#1e1b4b', '#3b1f6e'); });
+    text(c, 'Пианино', W / 2, H * 0.085, Math.min(W * 0.05, H * 0.075));
+    this.layout().forEach((r, i) => {
+      const col = RAINBOW[i % RAINBOW.length], l = this.lit[i] / 0.45;
+      if (l > 0) { c.shadowColor = col; c.shadowBlur = 40 * l; }
+      const g = c.createLinearGradient(0, r.y, 0, r.y + r.h); g.addColorStop(0, mix(col, 'w', 0.25 + l * 0.5)); g.addColorStop(1, mix(col, 'b', 0.15 - l * 0.15));
+      c.fillStyle = g; rrect(c, r.x, r.y + l * 6, r.w, r.h, r.w * 0.16); c.fill(); c.shadowBlur = 0;
+      emoji(c, KEY_EMOJI[i], r.x + r.w / 2, r.y + r.h * 0.2 + l * 6, Math.min(r.w * 0.62, r.h * 0.2));
+      text(c, NOTES[i][1], r.x + r.w / 2, r.y + r.h * 0.86 + l * 6, Math.min(r.w * 0.3, r.h * 0.09), '#fff', 'center', 'rgba(0,0,0,.3)');
+    });
+    Home.draw(c);
+  }
+};
+
+/* ---------- 🐹 Поймай! (зверьки выглядывают из норок) ---------- */
+const MOLES = ['🐹', '🐰', '🐭', '🐸', '🐻', '🐼', '🦊', '🐨', '🐯'];
+Scenes.moles = {
+  enter() { this.holes = Array.from({ length: 6 }, () => ({ e: null, t: 0, life: 0, hit: 0 })); this.score = 0; this.spawnT = 0.8; },
+  layout() {
+    const R = Math.min(W / 8.5, H / 5.6), xs = [W * 0.2, W * 0.5, W * 0.8], ys = [H * 0.45, H * 0.85];
+    const out = []; for (let j = 0; j < 2; j++) for (let i = 0; i < 3; i++) out.push({ x: xs[i], y: ys[j], R }); return out;
+  },
+  update(dt) {
+    if (Home.update(dt)) return;
+    const L = this.layout(); this.spawnT -= dt;
+    const life = Math.max(1.5, 2.6 - this.score * 0.03);
+    if (this.spawnT <= 0) {
+      const free = this.holes.map((h, i) => h.e ? -1 : i).filter(i => i >= 0);
+      if (free.length) { const h = this.holes[pick(free)]; h.e = Math.random() < 0.1 ? '⭐' : pick(MOLES); h.t = 0; h.life = life; h.hit = 0; }
+      this.spawnT = rand(0.6, 1.4) * Math.max(0.6, 1 - this.score * 0.01);
+    }
+    this.holes.forEach((h, i) => {
+      if (!h.e) return; h.t += dt;
+      const p = this.rise(h), hl = L[i];
+      if (h.hit) { if (h.t > h.hit + 0.5) h.e = null; return; }
+      if (h.t > h.life) { h.e = null; return; }
+      if (p > 0.45 && Input.circle(hl.x, hl.y - hl.R * 0.55, hl.R * 0.95)) {
+        h.hit = h.t; this.score += h.e === '⭐' ? 3 : 1;
+        Sound.boing(); FX.stars(hl.x, hl.y - hl.R * 0.7, h.e === '⭐' ? 24 : 12, hl.R * 3, hl.R * 0.16);
+        FX.floatText(hl.x, hl.y - hl.R * 1.4, h.e === '⭐' ? '+3' : '+1', '#fff', hl.R * 0.5);
+        if (this.score >= 10 && Math.floor(this.score / 10) !== Math.floor((this.score - (h.e === '⭐' ? 3 : 1)) / 10)) celebrate(`Здорово! ${this.score}!`);
+      }
+    });
+  },
+  rise(h) {
+    if (h.hit) return Math.max(0, 1 - (h.t - h.hit) / 0.35);
+    const up = Math.min(1, h.t / 0.25), down = Math.min(1, (h.life - h.t) / 0.25);
+    return Math.max(0, Math.min(up, down));
+  },
+  draw(c) {
+    bg('moles', g => {
+      vgrad(g, '#7fd3ff', '#c9f0ff');
+      g.fillStyle = '#5cc85a'; g.fillRect(0, H * 0.28, W, H);
+      g.fillStyle = '#4fb84e'; for (let i = 0; i < 60; i++) { const x = rand(0, W), y = rand(H * 0.3, H); g.beginPath(); g.moveTo(x, y); g.lineTo(x + 6, y - 22); g.lineTo(x + 12, y); g.fill(); }
+      g.fillStyle = '#ffe14d'; g.beginPath(); g.arc(W * 0.62, H * 0.12, H * 0.07, 0, TAU); g.fill();
+    });
+    const L = this.layout();
+    this.holes.forEach((h, i) => {
+      const { x, y, R } = L[i];
+      c.fillStyle = '#3b2412'; c.beginPath(); c.ellipse(x, y, R, R * 0.34, 0, 0, TAU); c.fill();
+      if (h.e) {
+        const p = this.rise(h);
+        c.save(); c.beginPath(); c.rect(x - R * 1.6, y - R * 3, R * 3.2, R * 3); c.clip();
+        emoji(c, h.hit ? '💫' : h.e, x, y + R * 0.4 - p * R * 1.05, R * 1.45, h.hit ? (h.t - h.hit) * 8 : 0);
+        c.restore();
+      }
+      c.fillStyle = '#8a5a2b'; c.beginPath(); c.ellipse(x, y + R * 0.06, R * 1.12, R * 0.3, 0, 0, Math.PI); c.fill();
+    });
+    Home.draw(c); scoreBadge(c, this.score, '⭐');
+  }
+};
+
+/* ---------- ✨ Волшебство (рисование движением) ---------- */
+Scenes.magic = {
+  enter() { this.paint = null; this.hue = 0; this.chimeT = 0; },
+  ensure() {
+    if (!this.paint || this.paint.width !== Math.round(W * SC) || this.paint.height !== Math.round(H * SC)) {
+      this.paint = document.createElement('canvas'); this.paint.width = Math.round(W * SC); this.paint.height = Math.round(H * SC);
+      this.pg = this.paint.getContext('2d'); this.pg.setTransform(SC, 0, 0, SC, 0, 0);
+    }
+  },
+  splash(x, y, k = 1) {
+    this.ensure(); this.hue = (this.hue + 7) % 360;
+    const r = Math.min(W, H) * 0.06 * k, g = this.pg.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `hsla(${this.hue},100%,70%,.9)`); g.addColorStop(1, `hsla(${this.hue},100%,60%,0)`);
+    this.pg.fillStyle = g; this.pg.beginPath(); this.pg.arc(x, y, r, 0, TAU); this.pg.fill();
+    if (Math.random() < 0.5) FX.add({ k: 'star', x, y, vx: rand(-80, 80), vy: rand(-140, -40), g: 60, drag: 0.8, life: rand(0.8, 1.4), size: rand(8, 18), color: `hsl(${this.hue},100%,70%)`, rot: 0, vr: rand(-4, 4) });
+    if (Math.random() < 0.06) FX.floatEmoji(x, y, pick(['⭐', '💖', '🌸', '🦋', '🌈', '✨']), Math.min(W, H) * 0.07);
+    if (this.chimeT <= 0) { Sound.chime(Math.floor(x / W * 10)); this.chimeT = 0.13; }
+  },
+  update(dt) {
+    if (Home.update(dt)) return;
+    this.ensure(); this.chimeT -= dt;
+    // мягкое затухание рисунка
+    this.pg.globalCompositeOperation = 'destination-out'; this.pg.fillStyle = 'rgba(0,0,0,0.035)'; this.pg.fillRect(0, 0, W, H);
+    this.pg.globalCompositeOperation = 'source-over';
+    if (Vision.live) for (const b of Vision.blobs.slice(0, 5)) if (!Zones.has(b.x, b.y)) this.splash(b.x, b.y, clamp(Math.sqrt(b.n) / 5, 0.6, 1.8));
+    if (Input.active) for (const p of Input.drags) this.splash(p.x, p.y, 0.8);
+  },
+  draw(c) {
+    this.ensure();
+    bg('magic', g => { vgrad(g, '#3b3aa6', '#1f5c9e'); for (let i = 0; i < 30; i++) { g.fillStyle = `rgba(255,255,255,${rand(0.03, 0.08)})`; g.beginPath(); g.arc(rand(0, W), rand(0, H), rand(4, 30), 0, TAU); g.fill(); } });
+    c.drawImage(this.paint, 0, 0, W, H);
+    if (!Vision.live && !Input.down && FX.list.length === 0) text(c, S.useCam ? 'Помаши рукой у стены!' : 'Води пальцем или мышкой!', W / 2, H / 2, Math.min(W * 0.05, H * 0.07), 'rgba(255,255,255,.75)');
+    Home.draw(c);
+  }
+};
+
+/* =====================================================================
+   Панели (для взрослого)
+   ===================================================================== */
+const UI = {
+  open: null,
+  ids: ['#pWelcome', '#pCalib', '#pSettings'],
+  hideAll(keepState) { this.ids.forEach(id => $(id).style.display = 'none'); if (!keepState) this.open = null; $('#gear').style.display = started ? 'block' : 'none'; Vision.exclude = null; },
+  show(id) {
+    this.hideAll(); if (!id) return;
+    $(id).style.display = 'block'; this.open = id; $('#gear').style.display = 'none';
+  }
+};
+let started = false, sceneBeforeCalib = 'menu';
+
+async function goFullscreen() {
+  try { if (!document.fullscreenElement && document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch (e) {}
+  try { if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape'); } catch (e) {}
+}
+let wakeLock = null;
+async function keepAwake() { try { if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {} }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && started) keepAwake(); });
+
+function startPlay() {
+  started = true; UI.hideAll(); go('menu'); keepAwake();
+}
+async function openCalib() {
+  Sound.init();
+  if (sceneName !== 'calib') sceneBeforeCalib = sceneName && sceneName !== 'calib' ? sceneName : 'menu';
+  go('calib'); UI.show('#pCalib');
+  const st = $('#calibStatus'); st.className = '';
+  if (!Vision.ready) {
+    st.textContent = 'Включаю камеру…';
+    try { await Vision.start(S.deviceId); } catch (e) { st.className = 'err'; st.textContent = 'Нет доступа к камере: ' + (e.message || e.name) + '. Разрешите камеру в браузере.'; return; }
+  }
+  S.useCam = true; save(); syncSettings();
+  await fillCameraList();
+  if (!S.corners) { st.textContent = 'Нажмите «✨ Автонастройка»'; }
+  else { st.className = 'ok'; st.textContent = 'Камера настроена. Можно проверить или настроить заново.'; }
+}
+async function fillCameraList() {
+  const sel = $('#camSel'), cams = await Vision.cameras(), cur = S.deviceId;
+  sel.innerHTML = '';
+  cams.forEach((d, i) => { const o = document.createElement('option'); o.value = d.deviceId; o.textContent = d.label || `Камера ${i + 1}`; if (d.deviceId === cur) o.selected = true; sel.appendChild(o); });
+}
+$('#camSel').addEventListener('change', async e => {
+  const st = $('#calibStatus'); st.className = ''; st.textContent = 'Переключаю камеру…';
+  try { await Vision.start(e.target.value); st.textContent = 'Камера переключена. Нажмите «✨ Автонастройка».'; } catch (err) { st.className = 'err'; st.textContent = 'Не удалось включить эту камеру.'; }
+});
+$('#btnAuto').addEventListener('click', async () => {
+  const st = $('#calibStatus'), b = $('#btnAuto');
+  if (!Vision.ready) return;
+  b.disabled = true; st.className = ''; st.textContent = 'Смотрите на стену — сейчас мигнёт…';
+  try {
+    const r = await autoCalibrate();
+    st.className = r.warn ? '' : 'ok'; st.textContent = r.warn || 'Готово! Помашите рукой у стены — проверьте, что движение видно. Затем «Готово ✓».';
+  } catch (e) { st.className = 'err'; st.textContent = e.message; }
+  b.disabled = false;
+});
+$('#btnReset').addEventListener('click', () => { S.corners = DEFAULT_CORNERS.map(p => p.slice()); save(); Vision.rebuild(); $('#calibStatus').className = ''; $('#calibStatus').textContent = 'Перетащите кружки 1-2-3-4 на углы проекции.'; });
+$('#btnCalibDone').addEventListener('click', () => {
+  if (!S.corners) { S.corners = DEFAULT_CORNERS.map(p => p.slice()); save(); Vision.rebuild(); }
+  goFullscreen(); started = true; UI.hideAll(); go(sceneBeforeCalib === 'calib' ? 'menu' : sceneBeforeCalib); keepAwake();
+});
+
+// Перетаскивание углов в окне камеры
+(() => {
+  const pv = $('#prev'); let drag = -1;
+  const pos = e => { const r = pv.getBoundingClientRect(); return [clamp((e.clientX - r.left) / r.width, 0, 1), clamp((e.clientY - r.top) / r.height, 0, 1)]; };
+  pv.addEventListener('pointerdown', e => {
+    if (!S.corners) S.corners = DEFAULT_CORNERS.map(p => p.slice());
+    const [x, y] = pos(e), ar = pv.width / pv.height; let best = 0.09, bi = -1;
+    S.corners.forEach(([cx, cy], i) => { const d = Math.hypot((cx - x) * ar, cy - y); if (d < best) { best = d; bi = i; } });
+    drag = bi; if (bi >= 0) pv.setPointerCapture(e.pointerId);
+  });
+  pv.addEventListener('pointermove', e => { if (drag < 0) return; S.corners[drag] = pos(e); });
+  const end = () => { if (drag >= 0) { drag = -1; save(); Vision.rebuild(); } };
+  pv.addEventListener('pointerup', end); pv.addEventListener('pointercancel', end);
+})();
+function drawCalibPreview() {
+  const pv = $('#prev'), g = pv.getContext('2d'), v = Vision.video;
+  const w = Math.max(200, Math.round(pv.clientWidth)), h = Math.round(w * (Vision.PH / Vision.PW || 0.75));
+  if (pv.width !== w || pv.height !== h) { pv.width = w; pv.height = h; }
+  g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+  if (Vision.ready && v.videoWidth) g.drawImage(v, 0, 0, w, h);
+  else if (Vision.ready && Vision.pc.width) g.drawImage(Vision.pc, 0, 0, w, h);
+  const cs = (S.corners || DEFAULT_CORNERS).map(([x, y]) => [x * w, y * h]);
+  g.strokeStyle = '#ffe14d'; g.lineWidth = 2.5; g.beginPath(); cs.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.stroke();
+  cs.forEach(([x, y], i) => {
+    g.fillStyle = CORNER_COLORS[i]; g.beginPath(); g.arc(x, y, 13, 0, TAU); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.stroke();
+    g.font = `bold 15px ${FONT}`; g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(i + 1), x, y + 1);
+  });
+  const tv = $('#testView'), tg = tv.getContext('2d');
+  if (tv.width !== Vision.GW * 2 || tv.height !== Vision.GH * 2) { tv.width = Vision.GW * 2; tv.height = Vision.GH * 2; }
+  tg.fillStyle = '#000'; tg.fillRect(0, 0, tv.width, tv.height);
+  if (Vision.lut) Vision.drawView(tg, 0, 0, tv.width, tv.height);
+}
+
+// Настройки
+function syncSettings() {
+  $('#useCam').checked = S.useCam; $('#sens').value = S.sens; $('#margin').value = S.margin; $('#vol').value = S.vol;
+  $('#voice').checked = S.voice; $('#sparkles').checked = S.sparkles; $('#debug').checked = S.debug;
+  $('#sensOut').textContent = S.sens; $('#marginOut').textContent = '±' + S.margin + ' мс'; $('#volOut').textContent = Math.round(S.vol * 100) + '%';
+  $('#latInfo').textContent = `Задержка «экран → камера» сейчас ≈ ${Math.round(Vision.latency)} мс, запас ±${Math.round(Vision.margin())} мс (подстраиваются автоматически).`;
+}
+$('#sens').addEventListener('input', e => { S.sens = +e.target.value; save(); syncSettings(); });
+$('#margin').addEventListener('input', e => { S.margin = +e.target.value; save(); syncSettings(); });
+$('#vol').addEventListener('input', e => { S.vol = +e.target.value; Sound.setVol(S.vol); save(); syncSettings(); });
+$('#voice').addEventListener('change', e => { S.voice = e.target.checked; save(); });
+$('#sparkles').addEventListener('change', e => { S.sparkles = e.target.checked; save(); });
+$('#debug').addEventListener('change', e => { S.debug = e.target.checked; save(); });
+$('#useCam').addEventListener('change', async e => {
+  S.useCam = e.target.checked; save();
+  if (S.useCam && !Vision.ready) { try { await Vision.start(S.deviceId); } catch (err) { S.useCam = false; save(); syncSettings(); alert('Не удалось включить камеру: ' + (err.message || err.name)); } }
+});
+$('#btnToCalib').addEventListener('click', () => openCalib());
+$('#btnFull').addEventListener('click', () => goFullscreen());
+$('#btnCloseSet').addEventListener('click', () => UI.hideAll());
+$('#gear').addEventListener('click', () => { syncSettings(); UI.show('#pSettings'); });
+
+// Приветствие
+if (S.useCam && S.corners) { $('#btnPlay').style.display = 'block'; $('#btnCam').textContent = '📷 Перенастроить камеру'; }
+$('#btnPlay').addEventListener('click', async () => {
+  Sound.init(); goFullscreen();
+  try { await Vision.start(S.deviceId); } catch (e) { S.useCam = false; save(); alert('Камера не включилась — играем мышкой. ' + (e.message || '')); }
+  startPlay();
+});
+$('#btnCam').addEventListener('click', () => { goFullscreen(); openCalib(); });
+$('#btnMouse').addEventListener('click', () => { Sound.init(); S.useCam = false; save(); goFullscreen(); startPlay(); });
+
+// Клавиатура
+window.addEventListener('keydown', e => {
+  if (e.target && e.target.tagName === 'SELECT') return;
+  Sound.init();
+  switch (e.code) {
+    case 'Escape': if (UI.open === '#pSettings') UI.hideAll(); else if (!UI.open && started) go('menu'); break;
+    case 'KeyS': if (!started) break; if (UI.open === '#pSettings') UI.hideAll(); else if (!UI.open) { syncSettings(); UI.show('#pSettings'); } break;
+    case 'KeyF': goFullscreen(); break;
+    case 'KeyD': S.debug = !S.debug; save(); syncSettings(); break;
+    case 'KeyC': if (started && UI.open !== '#pCalib') openCalib(); break;
+  }
+});
+
+/* =====================================================================
+   Главный цикл
+   ===================================================================== */
+function resize() {
+  W = window.innerWidth; H = window.innerHeight; SC = Math.min(window.devicePixelRatio || 1, 1.5);
+  canvas.width = Math.round(W * SC); canvas.height = Math.round(H * SC);
+  ctx.setTransform(SC, 0, 0, SC, 0, 0);
+  bgCache.clear(); Vision.rebuild();
+}
+window.addEventListener('resize', resize);
+resize();
+go('menu');
+UI.show('#pWelcome');
+
+let last = performance.now(), sparkT = 0;
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const paused = !!UI.open;
+  if (UI.open) { const el = $(UI.open); Vision.exclude = el.getBoundingClientRect(); } else Vision.exclude = null;
+  Vision.process(now, paused);
+  Input.active = !paused; Zones.list.length = 0;
+  if (!paused) scene.update(dt, now);
+  FX.update(dt);
+  // искорки там, где камера видит движение (обратная связь для детей)
+  sparkT -= dt;
+  if ((S.sparkles || sceneName === 'calib') && Vision.fresh && sceneName !== 'magic' && (!paused || sceneName === 'calib')) {
+    for (const b of Vision.blobs.slice(0, 4)) if (!Zones.has(b.x, b.y)) FX.add({ k: 'star', x: b.x + rand(-10, 10), y: b.y + rand(-10, 10), vx: rand(-60, 60), vy: rand(-90, -20), g: 80, drag: 1, life: rand(0.35, 0.6), size: Math.min(W, H) * rand(0.008, 0.016), color: pick(RAINBOW), rot: 0, vr: 3 });
+  }
+  ctx.setTransform(SC, 0, 0, SC, 0, 0);
+  scene.draw(ctx, now);
+  FX.draw(ctx);
+  if (S.debug && S.useCam && Vision.lut) {
+    const w = W * 0.24, h = w * Vision.GH / Vision.GW, x = W - w - 12, y = H - h - 12;
+    ctx.fillStyle = '#000'; ctx.fillRect(x - 3, y - 3, w + 6, h + 6); Vision.drawView(ctx, x, y, w, h);
+    text(ctx, `камера ${Math.round(Vision.fps)} к/с`, x + 6, y + 14, 13, '#fff', 'left', 'rgba(0,0,0,.6)', 700);
+  }
+  Vision.noteRender(now);
+  if (UI.open === '#pCalib') drawCalibPreview();
+  Input.taps.length = 0; Input.drags.length = 0;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// для отладки и автотестов
+window.__wall = { S, Vision, Input, FX, go, scenes: Scenes, get scene() { return sceneName; }, autoCalibrate, startPlay, UI };
+})();
+</script>
+</body>
+</html>
