@@ -138,6 +138,14 @@
     <button class="btn main" id="btnToCalib">📷 Камера и калибровка</button>
   </div>
   <label class="check"><input type="checkbox" id="useCam"> Управление касанием стены (камера)</label>
+  <div id="wallBox" style="display:none">
+    <h2 style="margin:14px 0 4px">🖐 Управление проектором со стены</h2>
+    <small id="wallMsg"></small>
+    <div class="row">
+      <button class="btn main" id="btnWall">🖐 Включить</button>
+      <button class="btn" id="btnWallNoCap" style="display:none">Включить без записи экрана</button>
+    </div>
+  </div>
   <div class="field">
     <label for="sens">Чувствительность</label><output id="sensOut"></output>
     <input type="range" id="sens" min="1" max="10" step="1">
@@ -191,7 +199,10 @@ const EMOJI_FONT = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "
 /* ---------- Настройки (сохраняются в браузере) ---------- */
 const DEFAULTS = { corners: null, deviceId: '', sens: 6, margin: 70, latency: 200, vol: 0.8, voice: true, sparkles: true, debug: false, useCam: false, ipAddr: '' };
 const S = Object.assign({}, DEFAULTS, (() => { try { return JSON.parse(localStorage.getItem('kidswall.v1')) || {}; } catch (e) { return {}; } })());
-function save() { try { localStorage.setItem('kidswall.v1', JSON.stringify(S)); } catch (e) {} }
+function save() {
+  try { localStorage.setItem('kidswall.v1', JSON.stringify(S)); } catch (e) {}
+  try { if (App && App.saveSettings) App.saveSettings(JSON.stringify(S)); } catch (e) {}   // для управления со стены
+}
 
 /* ---------- Цвета ---------- */
 function hexRgb(h) { h = h.replace('#', ''); if (h.length === 3) h = h.split('').map(c => c + c).join(''); const n = parseInt(h, 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
@@ -1011,7 +1022,7 @@ function go(name) {
   if (scene.enter) scene.enter();
   // курсор пульта сразу встаёт на кнопку нового экрана (в меню — на игру, из которой вышли)
   if (typeof Remote !== 'undefined' && Remote.shown && scene.targets) {
-    const T = scene.targets(), gi = GAMES.findIndex(g => g.id === from);
+    const T = scene.targets(), gi = name === 'menu' ? Scenes.menu.items.findIndex(g => g.id === from) : -1;
     const t = name === 'menu' && gi >= 0 ? T[gi] : T.reduce((b, q) => Math.hypot(q.x - Remote.x, q.y - Remote.y) < Math.hypot(b.x - Remote.x, b.y - Remote.y) ? q : b);
     Remote.x = t.x; Remote.y = t.y;
   }
@@ -1026,20 +1037,29 @@ const GAMES = [
 ];
 
 /* ---------- Меню ---------- */
+// В приложении для проектора к играм добавляется плитка «Приложения» (YouTube и др.)
+const APPS_TILE = { id: 'apps', e: '📺', name: 'Приложения', c: ['#8fb3e6', '#4061a8'] };
+function menuItems() { return App && App.apps ? [...GAMES, APPS_TILE] : GAMES; }
 Scenes.menu = {
-  enter() { this.hots = GAMES.map(() => new Hot(3)); if (started) Voice.say('Во что поиграем?'); },
+  items: GAMES,
+  enter() { this.items = menuItems(); this.hots = this.items.map(() => new Hot(3)); if (started) Voice.say('Во что поиграем?'); },
   layout() {
+    const n = this.items.length, cols = n > 6 ? 4 : 3, rows = Math.ceil(n / cols);
     const top = H * 0.2, bottom = H * 0.95, left = W * 0.05, right = W * 0.95, gap = Math.min(W, H) * 0.04;
-    const tw = (right - left - gap * 2) / 3, th = (bottom - top - gap) / 2;
-    return GAMES.map((g, i) => ({ x: left + (i % 3) * (tw + gap), y: top + Math.floor(i / 3) * (th + gap), w: tw, h: th }));
+    const tw = (right - left - gap * (cols - 1)) / cols, th = (bottom - top - gap * (rows - 1)) / rows;
+    return this.items.map((g, i) => {
+      const row = Math.floor(i / cols), inRow = Math.min(cols, n - row * cols), col = i % cols;
+      const x0 = left + (cols - inRow) * (tw + gap) / 2;   // неполный ряд — по центру
+      return { x: x0 + col * (tw + gap), y: top + row * (th + gap), w: tw, h: th };
+    });
   },
   targets() { return this.layout().map(r => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 })); },
   update(dt) {
     const L = this.layout();
-    for (let i = 0; i < GAMES.length; i++) {
+    for (let i = 0; i < this.items.length; i++) {
       const r = L[i]; Zones.rect(r.x - 20, r.y - 20, r.w + 40, r.h + 40);
       if (this.hots[i].step(dt, Input.tapRect(r.x, r.y, r.w, r.h), Vision.touchRect(r.x + r.w * 0.08, r.y + r.h * 0.08, r.w * 0.84, r.h * 0.84))) {
-        Sound.success(); Voice.say(GAMES[i].name); go(GAMES[i].id); return;
+        Sound.success(); Voice.say(this.items[i].name); go(this.items[i].id); return;
       }
     }
   },
@@ -1051,7 +1071,7 @@ Scenes.menu = {
     text(c, 'Во что поиграем?', W / 2, H * 0.1, Math.min(W * 0.06, H * 0.09), '#fff', 'center', 'rgba(0,0,0,.35)');
     if (Remote.shown) text(c, 'Пульт: стрелки — выбрать, OK — играть, «Назад» — настройки', W / 2, H * 0.162, Math.min(W * 0.021, H * 0.032), 'rgba(255,255,255,.85)', 'center', null, 600);
     const L = this.layout();
-    GAMES.forEach((g, i) => {
+    this.items.forEach((g, i) => {
       const r = L[i], rad = Math.min(r.w, r.h) * 0.14;
       c.fillStyle = 'rgba(0,0,0,.25)'; rrect(c, r.x + 6, r.y + 10, r.w, r.h, rad); c.fill();
       const gr = c.createLinearGradient(0, r.y, 0, r.y + r.h); gr.addColorStop(0, g.c[0]); gr.addColorStop(1, g.c[1]);
@@ -1065,6 +1085,91 @@ Scenes.menu = {
       }
       if (ch > 0.02) { c.strokeStyle = `rgba(255,236,120,${0.4 + ch * 0.6})`; c.lineWidth = 6 + ch * 8; rrect(c, r.x - 5, r.y - 5, r.w + 10, r.h + 10, rad + 4); c.stroke(); }
     });
+  }
+};
+
+/* ---------- Приложения проектора (YouTube и др.) ---------- */
+Scenes.apps = {
+  pi: 0, list: [], icons: {}, per: 8,
+  enter() {
+    let L = []; try { L = JSON.parse(App.apps()) || []; } catch (e) {}
+    this.list = L; this.pages = Math.max(1, Math.ceil(L.length / this.per));
+    this.prev = new Hot(2); this.next = new Hot(2); this.lock = 0; this.launching = 0; this.flash = -1;
+    this.setPage(clamp(this.pi, 0, this.pages - 1));
+    L.forEach(a => { if (!this.icons[a.pkg]) { const im = new Image(); im.src = '/appicon?pkg=' + encodeURIComponent(a.pkg); this.icons[a.pkg] = im; } });
+    this.wall = wallInfo();
+    if (started) Voice.say(L.length ? 'Что включим?' : 'Приложений не нашлось');
+  },
+  setPage(i) { this.pi = (i + this.pages) % this.pages; this.hots = this.items().map(() => new Hot(3)); },
+  items() { return this.list.slice(this.pi * this.per, this.pi * this.per + this.per); },
+  hint() { return this.wall && !this.wall.running; },
+  layout() {
+    const many = this.pages > 1, side = many ? W * 0.11 : W * 0.05, top = H * 0.2, bottom = H * (this.hint() ? 0.88 : 0.96);
+    const gap = Math.min(W, H) * 0.035, cols = 4, rows = 2;
+    const cw = (W - side * 2 - gap * (cols - 1)) / cols, ch = (bottom - top - gap * (rows - 1)) / rows;
+    const tiles = this.items().map((a, k) => ({ x: side + (k % cols) * (cw + gap), y: top + Math.floor(k / cols) * (ch + gap), w: cw, h: ch }));
+    const ar = Math.min(side * 0.42, H * 0.12);
+    return { tiles, ar, many, left: { x: side / 2, y: H * 0.58 }, right: { x: W - side / 2, y: H * 0.58 } };
+  },
+  targets() { const L = this.layout(); return [homeTarget(), ...(L.many ? [L.left, L.right] : []), ...L.tiles.map(r => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 }))]; },
+  update(dt) {
+    if (Home.update(dt)) return;
+    const L = this.layout(), items = this.items();
+    this.lock = Math.max(0, this.lock - dt); this.launching = Math.max(0, this.launching - dt);
+    if (L.many) {
+      Zones.circle(L.left.x, L.left.y, L.ar * 1.8); Zones.circle(L.right.x, L.right.y, L.ar * 1.8);
+      if (this.lock <= 0) {
+        if (this.prev.step(dt, Input.tapCircle(L.left.x, L.left.y, L.ar * 1.3), Vision.touchCircle(L.left.x, L.left.y, L.ar * 1.1))) { Sound.whoosh(); this.setPage(this.pi - 1); this.lock = 0.9; return; }
+        if (this.next.step(dt, Input.tapCircle(L.right.x, L.right.y, L.ar * 1.3), Vision.touchCircle(L.right.x, L.right.y, L.ar * 1.1))) { Sound.whoosh(); this.setPage(this.pi + 1); this.lock = 0.9; return; }
+      }
+    }
+    L.tiles.forEach((r, k) => {
+      Zones.rect(r.x - 20, r.y - 20, r.w + 40, r.h + 40);
+      const hit = this.hots[k].step(dt, Input.tapRect(r.x, r.y, r.w, r.h), Vision.touchRect(r.x + r.w * 0.08, r.y + r.h * 0.08, r.w * 0.84, r.h * 0.84));
+      if (hit && this.launching <= 0 && this.lock <= 0) {
+        const a = items[k]; this.launching = 2.5; this.flash = k;
+        Sound.success(); Voice.say(a.label, true);
+        setTimeout(() => { this.flash = -1; if (!App.launch(a.pkg)) Voice.say('Не получилось открыть'); }, 700);
+      }
+    });
+  },
+  draw(c) {
+    bg('apps', g => {
+      vgrad(g, '#1f2f63', '#3a2470');
+      for (let i = 0; i < 20; i++) { g.fillStyle = `rgba(255,255,255,${rand(0.03, 0.08)})`; g.beginPath(); g.arc(rand(0, W), rand(0, H), rand(10, Math.min(W, H) * 0.07), 0, TAU); g.fill(); }
+    });
+    text(c, this.pages > 1 ? `Что включим?  ${this.pi + 1}/${this.pages}` : 'Что включим?', W / 2, H * 0.09, Math.min(W * 0.05, H * 0.075), '#fff', 'center', 'rgba(0,0,0,.35)');
+    const L = this.layout(), items = this.items();
+    if (!items.length) text(c, 'На проекторе не нашлось приложений', W / 2, H * 0.5, Math.min(W * 0.035, H * 0.05));
+    L.tiles.forEach((r, k) => {
+      const a = items[k], rad = Math.min(r.w, r.h) * 0.12, im = this.icons[a.pkg], labelH = r.h * 0.22;
+      c.fillStyle = 'rgba(0,0,0,.25)'; rrect(c, r.x + 6, r.y + 10, r.w, r.h, rad); c.fill();
+      c.fillStyle = this.flash === k ? '#fff6c2' : '#f4f6ff'; rrect(c, r.x, r.y, r.w, r.h, rad); c.fill();
+      const ih = r.h - labelH, pad = Math.min(r.w, ih) * 0.08;
+      if (im && im.complete && im.naturalWidth) {
+        const iw = im.naturalWidth, ihh = im.naturalHeight, wide = iw / ihh > 1.3;
+        const bw = wide ? r.w - pad * 2 : Math.min(r.w, ih) * 0.72, bh = wide ? Math.min(ih - pad * 2, bw * ihh / iw) : bw;
+        const bw2 = wide ? bh * iw / ihh : bw;
+        c.save(); rrect(c, r.x + (r.w - bw2) / 2, r.y + (ih - bh) / 2 + pad * 0.4, bw2, bh, wide ? rad * 0.6 : rad * 0.4); c.clip();
+        c.drawImage(im, r.x + (r.w - bw2) / 2, r.y + (ih - bh) / 2 + pad * 0.4, bw2, bh); c.restore();
+      } else emoji(c, '📺', r.x + r.w / 2, r.y + ih / 2, Math.min(r.w, ih) * 0.5);
+      let fs = Math.min(labelH * 0.62, r.w * 0.11); c.font = `800 ${fs}px ${FONT}`;
+      while (c.measureText(a.label).width > r.w * 0.92 && fs > 10) { fs -= 2; c.font = `800 ${fs}px ${FONT}`; }
+      text(c, a.label, r.x + r.w / 2, r.y + r.h - labelH * 0.52, fs, '#2b2b4a', 'center', null, 800);
+      if (Remote.shown && !UI.open && Remote.x >= r.x && Remote.x <= r.x + r.w && Remote.y >= r.y && Remote.y <= r.y + r.h) {
+        c.strokeStyle = '#fff'; c.lineWidth = 10; rrect(c, r.x - 9, r.y - 9, r.w + 18, r.h + 18, rad + 8); c.stroke();
+        c.strokeStyle = '#ffd34d'; c.lineWidth = 5; rrect(c, r.x - 9, r.y - 9, r.w + 18, r.h + 18, rad + 8); c.stroke();
+      }
+      const ch = this.hots[k] ? this.hots[k].charge : 0;
+      if (ch > 0.02) { c.strokeStyle = `rgba(255,236,120,${0.4 + ch * 0.6})`; c.lineWidth = 6 + ch * 8; rrect(c, r.x - 5, r.y - 5, r.w + 10, r.h + 10, rad + 4); c.stroke(); }
+    });
+    if (L.many) [[L.left, -1, this.prev], [L.right, 1, this.next]].forEach(([p, dir, hot]) => {
+      c.fillStyle = 'rgba(255,255,255,.92)'; c.beginPath(); c.arc(p.x, p.y, L.ar, 0, TAU); c.fill();
+      c.fillStyle = '#5b48d6'; c.beginPath(); c.moveTo(p.x + dir * L.ar * 0.5, p.y); c.lineTo(p.x - dir * L.ar * 0.3, p.y - L.ar * 0.5); c.lineTo(p.x - dir * L.ar * 0.3, p.y + L.ar * 0.5); c.closePath(); c.fill();
+      if (hot.charge > 0.02) { c.strokeStyle = '#ffd34d'; c.lineWidth = L.ar * 0.12; c.beginPath(); c.arc(p.x, p.y, L.ar * 1.5, -Math.PI / 2, -Math.PI / 2 + TAU * hot.charge); c.stroke(); }
+    });
+    if (this.hint()) text(c, '🖐 Чтобы нажимать на стене внутри приложений, включите «Управление со стены» в настройках ⚙️', W / 2, H * 0.94, Math.min(W * 0.019, H * 0.032), 'rgba(255,255,255,.85)', 'center', null, 600);
+    Home.draw(c);
   }
 };
 
@@ -1558,8 +1663,50 @@ function syncSettings() {
       : !t.ru ? 'Синтезатор речи не знает русский. Откройте его настройки и скачайте русский голос.' : '';
     $('#ttsMsg').textContent = msg; $('#ttsBox').style.display = msg ? 'block' : 'none';
   }
+  syncWall();
   $('#latInfo').textContent = `Задержка «экран → камера» сейчас ≈ ${Math.round(Vision.latency)} мс, запас ±${Math.round(Vision.margin())} мс (подстраиваются автоматически).`;
 }
+// Управление проектором со стены (только в приложении): служба Android нажимает за ребёнка в любых приложениях
+function wallInfo() { if (!App || !App.wallStatus) return null; try { return JSON.parse(App.wallStatus()); } catch (e) { return null; } }
+let wallNote = '', wallOfferNoCap = false;
+function syncWall() {
+  const st = wallInfo(), box = $('#wallBox');
+  if (!st) { box.style.display = 'none'; return; }
+  box.style.display = 'block';
+  const ready = S.deviceId === 'ipcam' && S.ipAddr && S.corners, btn = $('#btnWall');
+  let msg;
+  if (st.running) {
+    msg = 'Включено. В любом приложении подержите руку на значке или кнопке около секунды — он нажмётся. На краю стены: 🏠 — вернуться в игру, ↩ — назад, ⏯ — пауза'
+      + (st.dpad ? ', справа — стрелки и OK.' : '.') + (st.noCapture ? ' Без записи экрана: пока идёт видео со звуком, работают только кнопки на краю.' : '');
+    btn.textContent = '⏹ Выключить'; btn.disabled = false;
+  } else if (!ready) {
+    msg = 'Сначала подключите камеру-телефон: «📷 Камера и калибровка» → «📱 Телефон по Wi-Fi» → «✨ Автонастройка». (USB-камеру Android даёт только самой игре.)';
+    btn.textContent = '🖐 Включить'; btn.disabled = true;
+  } else {
+    msg = 'Дети смогут нажимать на стене в любых приложениях: YouTube, мультики… '
+      + (st.enabled ? 'Android спросит разрешение на запись экрана — так видео не путается с рукой. Ничего не записывается и никуда не отправляется.'
+        : 'Сначала Android попросит один раз включить службу «Волшебная стена» в «Специальных возможностях».');
+    btn.textContent = '🖐 Включить'; btn.disabled = false;
+  }
+  $('#wallMsg').textContent = (wallNote ? wallNote + ' ' : '') + msg;
+  $('#btnWallNoCap').style.display = wallOfferNoCap && ready && !st.running ? '' : 'none';
+}
+$('#btnWall').addEventListener('click', () => {
+  const st = wallInfo(); if (!st) return;
+  wallNote = ''; wallOfferNoCap = false;
+  if (st.running) App.wallStop(); else { save(); App.wallStart(false); }
+  setTimeout(syncWall, 300);
+});
+$('#btnWallNoCap').addEventListener('click', () => { wallNote = ''; wallOfferNoCap = false; save(); App.wallStart(true); setTimeout(syncWall, 300); });
+window.__wallChanged = what => {
+  const off = 'Можно включить и без записи экрана: тогда по видео со звуком нажимать нельзя (видео путалось бы с рукой), а кнопки на краю стены работают.';
+  if (what === 'declined') { wallNote = 'Запись экрана не разрешена — управление со стены не включилось. ' + off; wallOfferNoCap = true; }
+  if (what === 'noCapture') { wallNote = 'Этот проектор не даёт записывать экран. ' + off; wallOfferNoCap = true; }
+  if (what === 'started' || what === 'stopped') { wallNote = ''; wallOfferNoCap = false; }
+  if (scene === Scenes.apps) Scenes.apps.wall = wallInfo();
+  [0, 400, 1500].forEach(ms => setTimeout(() => { if (UI.open === '#pSettings') syncWall(); if (scene === Scenes.apps) Scenes.apps.wall = wallInfo(); }, ms));
+};
+
 $('#sens').addEventListener('input', e => { S.sens = +e.target.value; save(); syncSettings(); });
 $('#margin').addEventListener('input', e => { S.margin = +e.target.value; save(); syncSettings(); });
 $('#vol').addEventListener('input', e => { S.vol = +e.target.value; Sound.setVol(S.vol); save(); syncSettings(); });
@@ -1653,6 +1800,7 @@ window.__wallResume = async () => {
   try { await Vision.start(id); } catch (e) {}
 };
 if (App) {
+  save();   // служба управления со стены берёт отсюда адрес телефона и углы
   $('#btnFull').style.display = 'none'; $('#btnExit').style.display = '';
   $('#wStep1').innerHTML = 'Вставьте <b>USB-камеру</b> в проектор и поставьте её рядом с объективом. Если проектор не видит камеру, можно взять вместо неё <b>телефон</b> (приложение IP Webcam).';
   $('#wNote').innerHTML = 'Лучше играть в полутёмной комнате. Пульт: стрелки и OK — выбор, «Назад» — в меню (в меню — настройки).';

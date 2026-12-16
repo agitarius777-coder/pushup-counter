@@ -2,6 +2,17 @@ package kz.kidswall;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ComponentName;
+import android.content.DialogInterface;
+import android.content.SharedPreferences;
+import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
+import android.media.projection.MediaProjectionManager;
+import android.provider.Settings;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
@@ -42,7 +53,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -53,7 +69,9 @@ import java.util.Map;
  *  - доступ к камере (USB-камера, если Android проектора её поддерживает);
  *  - голос через синтезатор речи Android (в WebView нет speechSynthesis);
  *  - кадры с телефона по Wi-Fi (приложение IP Webcam) — если проектор не работает с USB-камерами;
- *  - кнопки пульта «Назад» и «Меню», экран не гаснет.
+ *  - кнопки пульта «Назад» и «Меню», экран не гаснет;
+ *  - плитка «Приложения» (YouTube и др.) и управление проектором со стены во всех приложениях
+ *    (WallService — служба специальных возможностей, CaptureService — снимки экрана).
  *
  * Страница открывается с адреса https://appassets.androidplatform.net/ — файлы отдаёт само приложение
  * (так у страницы «безопасный» адрес, без которого браузер не даёт камеру, и сохраняются настройки).
@@ -62,7 +80,7 @@ public class MainActivity extends Activity {
     private static final String TAG = "KidsWall";
     private static final String HOST = "appassets.androidplatform.net";
     private static final String START_URL = "https://" + HOST + "/index.html";
-    private static final int REQ_CAMERA = 1;
+    private static final int REQ_CAMERA = 1, REQ_CAPTURE = 2;
 
     private WebView web;
     private TextToSpeech tts;
@@ -180,6 +198,7 @@ public class MainActivity extends Activity {
         String path = u.getPath();
         if (path == null || path.isEmpty() || path.equals("/")) path = "/index.html";
         if (path.equals("/ipcam")) return proxyCamera(u.getQueryParameter("u"));
+        if (path.equals("/appicon")) return appIcon(u.getQueryParameter("pkg"));
         String name = path.substring(1);
         if (name.contains("..")) return error(404, "Not Found");
         try {
@@ -207,6 +226,195 @@ public class MainActivity extends Activity {
             return error(504, "Gateway Timeout");
         } finally {
             if (c != null) c.disconnect();
+        }
+    }
+
+    /** Картинка приложения для плитки: широкий баннер Android TV, если есть, иначе значок. */
+    private WebResourceResponse appIcon(String pkg) {
+        if (pkg == null) return error(400, "Bad Request");
+        try {
+            PackageManager pm = getPackageManager();
+            Drawable d = null;
+            Intent tv = pm.getLeanbackLaunchIntentForPackage(pkg);
+            if (tv != null && tv.getComponent() != null) {
+                try { d = pm.getActivityBanner(tv.getComponent()); } catch (Exception ignored) { }
+            }
+            if (d == null) d = pm.getApplicationBanner(pkg);
+            boolean banner = d != null;
+            if (d == null) d = pm.getApplicationIcon(pkg);
+            int w = banner ? 320 : 192, h = banner ? 180 : 192;
+            if (d instanceof BitmapDrawable && ((BitmapDrawable) d).getBitmap() != null) {
+                Bitmap src = ((BitmapDrawable) d).getBitmap();
+                if (banner) { w = Math.min(640, src.getWidth()); h = Math.max(1, Math.round(w * src.getHeight() / (float) src.getWidth())); }
+            }
+            Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(b);
+            d.setBounds(0, 0, w, h);
+            d.draw(c);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            b.compress(Bitmap.CompressFormat.PNG, 100, out);
+            b.recycle();
+            Map<String, String> hd = new HashMap<>();
+            hd.put("Cache-Control", "max-age=3600");
+            hd.put("X-Banner", banner ? "1" : "0");
+            return new WebResourceResponse("image/png", null, 200, "OK", hd, new ByteArrayInputStream(out.toByteArray()));
+        } catch (Exception e) {
+            return error(404, "Not Found");
+        }
+    }
+
+    /** Приложения, которые можно открыть с плитки (без настроек и без самой игры). YouTube — первым. */
+    private String appsJson() {
+        PackageManager pm = getPackageManager();
+        Map<String, String> found = new LinkedHashMap<>();
+        Map<String, Boolean> tvApp = new HashMap<>();
+        String[] cats = {Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER};
+        for (String cat : cats) {
+            Intent q = new Intent(Intent.ACTION_MAIN).addCategory(cat);
+            List<ResolveInfo> list;
+            try { list = pm.queryIntentActivities(q, 0); } catch (Exception e) { continue; }
+            for (ResolveInfo r : list) {
+                String pkg = r.activityInfo.packageName;
+                if (found.containsKey(pkg) || pkg.equals(getPackageName()) || isHidden(pkg)) continue;
+                CharSequence l = r.loadLabel(pm);
+                found.put(pkg, l != null ? l.toString() : pkg);
+                tvApp.put(pkg, cat.equals(Intent.CATEGORY_LEANBACK_LAUNCHER));
+            }
+        }
+        List<String> keys = new ArrayList<>(found.keySet());
+        final Map<String, String> labels = found;
+        Collections.sort(keys, new Comparator<String>() {
+            @Override
+            public int compare(String a, String b) {
+                int ra = rank(a), rb = rank(b);
+                if (ra != rb) return ra - rb;
+                return labels.get(a).compareToIgnoreCase(labels.get(b));
+            }
+        });
+        JSONArray arr = new JSONArray();
+        try {
+            for (String k : keys) arr.put(new JSONObject().put("pkg", k).put("label", found.get(k)).put("tv", tvApp.get(k)));
+        } catch (Exception ignored) {
+        }
+        return arr.toString();
+    }
+
+    private static int rank(String pkg) {
+        String p = pkg.toLowerCase(Locale.ROOT);
+        if (p.contains("youtube.tv") || p.equals("com.google.android.youtube")) return 0;
+        if (p.contains("youtube")) return 1;
+        return 2;
+    }
+
+    private static boolean isHidden(String pkg) {
+        String p = pkg.toLowerCase(Locale.ROOT);
+        return p.contains("settings") || p.equals("com.android.vending") || p.contains("packageinstaller") || p.contains("launcher")
+                || p.contains("tvlauncher") || p.contains("setupwizard") || p.contains("factory");
+    }
+
+    private boolean launch(String pkg) {
+        PackageManager pm = getPackageManager();
+        Intent i = null;
+        try { i = pm.getLeanbackLaunchIntentForPackage(pkg); } catch (Exception ignored) { }
+        if (i == null) i = pm.getLaunchIntentForPackage(pkg);
+        if (i == null) return false;
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try { startActivity(i); return true; } catch (Exception e) { return false; }
+    }
+
+    // ---------- Управление со стены ----------
+
+    private boolean wallEnabledInSettings() {
+        if (WallService.instance != null) return true;
+        String s = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        if (s == null) return false;
+        ComponentName me = new ComponentName(this, WallService.class);
+        for (String part : s.split(":")) if (me.equals(ComponentName.unflattenFromString(part))) return true;
+        return false;
+    }
+
+    private String wallStatus() {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("enabled", wallEnabledInSettings());
+            o.put("connected", WallService.instance != null);
+            o.put("running", WallService.running);
+            o.put("capture", CaptureService.active());
+            o.put("noCapture", WallService.running && !CaptureService.active());
+            o.put("dpad", Build.VERSION.SDK_INT >= 33);
+            o.put("sdk", Build.VERSION.SDK_INT);
+            o.put("android", Build.VERSION.RELEASE);
+        } catch (Exception ignored) {
+        }
+        return o.toString();
+    }
+
+    private void wallStart(boolean withoutCapture) {
+        if (WallService.instance == null) { showAccessibilityHelp(); return; }
+        if (withoutCapture) {
+            WallService.instance.startWall(CaptureService.GW, Math.round(CaptureService.GW * 9 / 16f));
+            wallChanged("started");
+            return;
+        }
+        try {
+            MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+            startActivityForResult(mpm.createScreenCaptureIntent(), REQ_CAPTURE);
+        } catch (Exception e) {
+            Log.w(TAG, "screen capture", e);
+            wallChanged("noCapture");
+        }
+    }
+
+    private void wallStop() {
+        CaptureService c = CaptureService.instance;
+        if (c != null) c.stopAll();
+        WallService w = WallService.instance;
+        if (w != null) w.stopWall();
+        wallChanged("stopped");
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode != REQ_CAPTURE) { super.onActivityResult(requestCode, resultCode, data); return; }
+        if (resultCode != RESULT_OK || data == null) { wallChanged("declined"); return; }
+        Intent svc = new Intent(this, CaptureService.class)
+                .putExtra(CaptureService.EXTRA_CODE, resultCode)
+                .putExtra(CaptureService.EXTRA_DATA, data);
+        try {
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc); else startService(svc);
+            wallChanged("started");
+        } catch (Exception e) {
+            Log.e(TAG, "capture service", e);
+            wallChanged("noCapture");
+        }
+    }
+
+    private void wallChanged(String what) {
+        js("window.__wallChanged&&window.__wallChanged(" + JSONObject.quote(what) + ")");
+    }
+
+    /** Служба выключена — объясняем, где её включить, и открываем «Специальные возможности». */
+    private void showAccessibilityHelp() {
+        String msg = "Чтобы дети могли нажимать на стене в любых приложениях, включите службу «Волшебная стена — управление со стены»:\n\n"
+                + "Настройки → Специальные возможности → «Волшебная стена…» → Включить.\n\n"
+                + "Потом вернитесь сюда и нажмите «Включить» ещё раз."
+                + (Build.VERSION.SDK_INT >= 33 ? "\n\nЕсли пункт серый и не включается: Настройки → Приложения → Волшебная стена → ⋮ → «Разрешить настройки с ограниченным доступом», затем снова Специальные возможности." : "");
+        new AlertDialog.Builder(this)
+                .setTitle("🖐 Управление со стены")
+                .setMessage(msg)
+                .setPositiveButton("Открыть настройки", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) { openAccessibilitySettings(); }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    private void openAccessibilitySettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Exception e) {
+            try { startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignored) { }
         }
     }
 
@@ -324,6 +532,42 @@ public class MainActivity extends Activity {
             return o.toString();
         }
 
+        /** Настройки игры (адрес телефона, углы, чувствительность) — их читает служба управления со стены. */
+        @JavascriptInterface
+        public void saveSettings(String json) {
+            getSharedPreferences("kidswall", Context.MODE_PRIVATE).edit().putString("settings", json).apply();
+            WallService w = WallService.instance;
+            if (w != null) w.applySettings();
+        }
+
+        @JavascriptInterface
+        public String apps() { return appsJson(); }
+
+        @JavascriptInterface
+        public boolean launch(final String pkg) {
+            if (getPackageManager().getLaunchIntentForPackage(pkg) == null && getPackageManager().getLeanbackLaunchIntentForPackage(pkg) == null) return false;
+            runOnUiThread(new Runnable() { @Override public void run() { MainActivity.this.launch(pkg); } });
+            return true;
+        }
+
+        @JavascriptInterface
+        public String wallStatus() { return MainActivity.this.wallStatus(); }
+
+        @JavascriptInterface
+        public void wallStart(final boolean withoutCapture) {
+            runOnUiThread(new Runnable() { @Override public void run() { MainActivity.this.wallStart(withoutCapture); } });
+        }
+
+        @JavascriptInterface
+        public void wallStop() {
+            runOnUiThread(new Runnable() { @Override public void run() { MainActivity.this.wallStop(); } });
+        }
+
+        @JavascriptInterface
+        public void openAccessibility() {
+            runOnUiThread(new Runnable() { @Override public void run() { openAccessibilitySettings(); } });
+        }
+
         @JavascriptInterface
         public void exit() {
             runOnUiThread(new Runnable() {
@@ -380,6 +624,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        WallService.setAppVisible(true);
+        js("window.__wallChanged&&window.__wallChanged('resume')");
         if (web != null) web.onResume();
         if (wasStopped) js("window.__wallResume&&window.__wallResume()");
         wasStopped = false;
@@ -390,6 +636,7 @@ public class MainActivity extends Activity {
         js("window.__wallPause&&window.__wallPause()");
         if (web != null) web.onPause();
         wasStopped = true;
+        WallService.setAppVisible(false);
         super.onStop();
     }
 

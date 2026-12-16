@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Управление со стены: нажатия (жесты), «Назад», стрелки пульта. Содержимое экранов не читаем и никуда не отправляем;
+     дерево элементов нужно только для стрелок на старых Android (до 13). -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault"
+    android:canPerformGestures="true"
+    android:canRetrieveWindowContent="true"
+    android:description="@string/wall_service_description"
+    android:notificationTimeout="200" />
