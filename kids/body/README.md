@@ -12,6 +12,10 @@
 
 ## Как играть
 
+**С телефона, без установки** (версия от 18.12.2026, с камерой):
+https://raw.githack.com/agitarius777-coder/pushup-counter/cb9fcfca51ce8291f19dbf690fa465b37630912a/kids/body/index.html
+— сервис raw.githack отдаёт файлы из открытого репозитория по https; для новой версии замените длинный код на новый коммит.
+
 1. Откройте `index.html` в Chrome на ноутбуке или телефоне. Камера работает только по `https://` или с `localhost`:
    ```
    cd kids/body && python3 -m http.server 8000     # затем открыть http://localhost:8000
