@@ -51,3 +51,17 @@ Claude проверяет PR от Codex, когда они появятся.
 
 CI: `.github/workflows/kids-apk.yml`. Java 1.8 без лямбд. Не трогать `VisionCore`, `Pointer`, `WallService`,
 `CaptureService` в заданиях Codex.
+
+## Локальная папка на компьютере владельца
+
+Владелец хочет держать проект локально в `C:\pushup-counter` (Windows, компьютер WIN-N38V7AV7G7L;
+его папки облачным чатам пока недоступны). Когда он будет за компьютером:
+
+```
+cd C:\
+git clone -b claude/interactive-projector-kids-95nx6u https://github.com/agitarius777-coder/pushup-counter.git
+```
+
+Репозиторий открытый. Без Git — архив ветки:
+https://github.com/agitarius777-coder/pushup-counter/archive/refs/heads/claude/interactive-projector-kids-95nx6u.zip
+Затем в приложении Claude → Code выбрать папку `C:\pushup-counter`. Обновление: `git pull`.
